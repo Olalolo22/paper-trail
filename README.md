@@ -1,0 +1,106 @@
+# Paper Trail
+
+**Your policy says one thing. Your tickets show another. Paper Trail finds the gap before the auditor does.**
+
+A Forge app for Jira and Confluence, built for Codegeist 2026.
+
+Demo video (coming) · Install link (coming) · [The claim we're testing](#does-it-actually-work) · [Limitations](#limitations)
+
+---
+
+## The problem
+
+Picture a payments team. Their Confluence policy page says: *"Anyone who raises a payment change cannot approve it."*
+
+Six months later, an auditor pulls the history. Seven changes were raised and approved by the same person. Nobody lied. The rule just lived on a page, and the work happened in Jira, and nothing ever compared the two.
+
+This gets worse with AI. Rovo and other agents read your Confluence pages as the truth. If the page and the real work have drifted apart, the agent will confidently tell you everything is fine.
+
+## What Paper Trail does
+
+1. **Reads your policy.** It reads the rules you already wrote in Confluence, in plain English, and turns them into checks.
+2. **Checks what actually happened.** It looks at each Jira change: who raised it, who approved it, how much it was for, and what it's linked to.
+3. **Shows you the gap.** A drift board lists every rule, every change that broke it, who was involved, and when. One click creates a Jira task to fix it.
+
+**How this is different from audit-log apps:** plenty of apps already record who changed what in Jira. Paper Trail goes a step further. It compares that history with the rules your team wrote down and tells you where they don't match.
+
+Then you can ask the Paper Trail agent in Rovo things like *"Which payment changes broke our approval rules this quarter?"* and get an answer that points to the exact tickets.
+
+## The rules it checks (version 1)
+
+- **No self-approval.** The person who raised a change can't be the one who approved it.
+- **Big changes need two sign-offs.** Changes above an amount you set need two different approvers.
+- **No finishing without risk sign-off.** A change can't be marked Done without a linked risk review.
+
+## Three honest answers
+
+Every rule check ends in one of three results:
+
+- **Breach.** We found a change that broke the rule, and here it is.
+- **Clear.** We checked everything and found nothing.
+- **Couldn't check.** We didn't get the data we needed, so we won't pretend it's fine.
+
+A compliance tool that says "all clear" when it actually saw nothing is worse than no tool. So Paper Trail always tells you which one it is.
+
+## Try it in two minutes (for judges)
+
+1. Install Paper Trail from the install link above onto your Atlassian test site.
+2. Open Paper Trail and click **Seed sample payments team**. This creates real Confluence policy pages and 25 real Jira change tickets on your site. A few of them quietly break the rules. Nothing is faked: you can open and inspect every page and ticket.
+3. Click **Run check** and look at the drift board.
+4. Open Rovo, pick the Paper Trail agent, and ask: *"Which changes broke our payments policy, and who should fix them?"*
+
+Full setup notes, including the permissions the app asks for, are in the setup guide (coming).
+
+## How it works, simply
+
+- **The policy** comes from your Confluence pages.
+- **What happened** comes from each Jira ticket's history, so we can see who moved it to "Approved" and when.
+- **The connections** come from Atlassian's Teamwork Graph, the map that links tickets, pages, people and code together. If your site has Bitbucket connected, Paper Trail also follows tickets to their code reviews and checks who reviewed them.
+- **The explaining** is done by Rovo, Atlassian's AI. Paper Trail does the checking, and Rovo turns the results into plain answers.
+
+The core checks only need Jira and Confluence. Code reviews are a bonus layer when a repository is connected.
+
+## Does it actually work?
+
+We wrote our claim down before running a single test, so we can't quietly move the goalposts later.
+
+**Claim (written 27 November 2026, before any test):**
+If you ask plain Rovo, with no Paper Trail, which changes broke the payments policy, it will miss most of the planted breaches that you can only spot by following two or more links. Paper Trail will catch at least 6 of the 7 planted breaches, with no false alarms on the clean tickets.
+
+**How we'd know we were wrong:** if plain Rovo catches 4 or more of the 7 breaches, the claim has failed, and we'll say so here.
+
+**The control test:** we also run plain Rovo a second way, handing it the linked tickets directly instead of making it find them. If it suddenly does much better, the problem was never intelligence. It was finding the right context, which is exactly what Teamwork Graph and Paper Trail fix. If it doesn't improve, we'll report that too.
+
+**Results:** coming after the test run.
+
+| Setup | Breaches caught (of 7) | False alarms (of 18 clean) |
+|---|---|---|
+| Plain Rovo, finds context itself | pending | pending |
+| Plain Rovo, handed the links | pending | pending |
+| Paper Trail | pending | pending |
+
+Any change to this plan gets logged, with the reason, in the decisions log (coming).
+
+## Limitations
+
+- **The test cases are planted.** They're realistic, but they're not a real company's history. Real teams will have messier data.
+- **The test is small.** Seven breaches is enough to show a pattern, not to prove a percentage.
+- **It checks when you ask.** Atlassian only lets this kind of app read the connected map on behalf of the person using it, so Paper Trail checks when someone opens it or asks Rovo. It doesn't scan overnight on its own.
+- **Three rule types to start.** Rules written in unusual ways may not be understood yet.
+- **Teamwork Graph access is still new.** Parts of it are in preview, so some links may be missing on some sites. When that happens, you'll see "Couldn't check", not a false "Clear".
+
+## Built for Codegeist 2026
+
+- **Category:** Apps for Specialized Industries (finance)
+- **Bonus prize:** Best Teamwork Graph integration
+- **Built with:** Forge, Jira, Confluence, Rovo, Teamwork Graph, and Bitbucket when connected
+
+## Status
+
+- [ ] Day 1 test: can we follow a ticket to its code reviews and reviewers?
+- [ ] Sample payments team seeder
+- [ ] Rule checks and drift board
+- [ ] Paper Trail agent in Rovo
+- [ ] Test run and results
+- [ ] Demo video
+- [ ] Install link tested on a fresh site

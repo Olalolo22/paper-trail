@@ -1,0 +1,17 @@
+{
+  "name": "paper-trail",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Paper Trail checks Jira work against the rules your team wrote in Confluence. Built for Codegeist 2026.",
+  "license": "MIT",
+  "scripts": {
+    "lint": "forge lint"
+  },
+  "dependencies": {
+    "@forge/api": "latest",
+    "@forge/bridge": "latest",
+    "@forge/react": "latest",
+    "@forge/resolver": "latest",
+    "react": "^18.2.0"
+  }
+}

@@ -1,0 +1,75 @@
+modules:
+  # The Paper Trail page inside Jira (Apps menu).
+  jira:globalPage:
+    - key: paper-trail-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Paper Trail
+
+  # The Paper Trail agent inside Rovo chat.
+  rovo:agent:
+    - key: paper-trail-agent
+      name: Paper Trail
+      description: Checks Jira changes against your team's written rules and explains what it finds.
+      prompt: >
+        You are Paper Trail. You help finance and engineering teams see whether
+        the rules they wrote down are actually being followed in Jira.
+
+        When the user names a Jira ticket, call the check-ticket action and explain
+        the result in plain English: who raised it, who moved it to approved, which
+        code changes are linked, and anything that looks like a rule being broken.
+
+        Every check comes back as one of three results: breach, clear, or
+        couldn't check. Never describe a "couldn't check" result as fine. If data
+        is missing, say so plainly and say what was missing.
+      conversationStarters:
+        - Check ticket PAY-1 for me
+        - Who approved PAY-3, and did they raise it too?
+      actions:
+        - check-ticket
+
+  action:
+    - key: check-ticket
+      name: Check a ticket
+      function: check-ticket-fn
+      actionVerb: GET
+      description: >
+        Looks up one Jira ticket: who raised it, who approved it (from its change
+        history), and which code changes are linked to it through Teamwork Graph.
+        Use this whenever the user names a ticket key such as PAY-12.
+      inputs:
+        ticketKey:
+          title: Ticket key
+          type: string
+          required: true
+          description: The Jira ticket key, for example PAY-12
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: check-ticket-fn
+      handler: index.checkTicketAction
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    # Reading tickets and their change history directly from Jira.
+    - read:jira-work
+    - read:jira-user
+    # Reading the connected map (Teamwork Graph). Every object type a query
+    # touches needs its own scope, or rows go missing with no error.
+    - read:graph:issue:jira
+    - read:graph:pull-request:external
+    - read:graph:user:atlassian
+    - read:graph:repository:external
+
+app:
+  runtime:
+    name: nodejs22.x
+  # Filled in when you run `forge register`.
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-YOUR-APP-ID

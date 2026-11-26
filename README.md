@@ -79,7 +79,7 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 | Plain Rovo, handed the links | pending | pending |
 | Paper Trail | pending | pending |
 
-Any change to this plan gets logged, with the reason, in the decisions log (coming).
+Any change to this plan gets logged, with the reason, in the [decisions log](docs/DECISIONS.md).
 
 ## Limitations
 
@@ -97,7 +97,7 @@ Any change to this plan gets logged, with the reason, in the decisions log (comi
 
 ## Status
 
-- [ ] Day 1 test: can we follow a ticket to its code reviews and reviewers?
+- [ ] [Day 1 test](docs/DAY-1.md): can we follow a ticket to its code reviews and reviewers?
 - [ ] Sample payments team seeder
 - [ ] Rule checks and drift board
 - [ ] Paper Trail agent in Rovo

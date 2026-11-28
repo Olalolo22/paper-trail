@@ -97,10 +97,10 @@ Any change to this plan gets logged, with the reason, in the [decisions log](doc
 
 ## Status
 
-- [ ] [Day 1 test](docs/DAY-1.md): can we follow a ticket to its code reviews and reviewers?
-- [ ] Sample payments team seeder
-- [ ] Rule checks and drift board
-- [ ] Paper Trail agent in Rovo
+- [x] [Day 1 test](docs/DAY-1.md): can we follow a ticket to its code reviews and reviewers?
+- [x] Sample payments team seeder
+- [x] Rule checks and drift board
+- [x] Paper Trail agent in Rovo
 - [ ] Test run and results
 - [ ] Demo video
 - [ ] Install link tested on a fresh site

@@ -1,5 +1,5 @@
 modules:
-  # The Paper Trail page inside Jira (Apps menu).
+  # The Paper Trail drift board inside Jira (Apps menu).
   jira:globalPage:
     - key: paper-trail-page
       resource: main
@@ -12,36 +12,56 @@ modules:
   rovo:agent:
     - key: paper-trail-agent
       name: Paper Trail
-      description: Checks Jira changes against your team's written rules and explains
-        what it finds.
+      description: Checks Jira changes against your team's written Confluence policy and explains every breach.
       prompt: >
         You are Paper Trail. You help finance and engineering teams see whether
-        the rules they wrote down are actually being followed in Jira.
+        the rules they wrote down in Confluence are actually being followed in Jira.
 
-        When the user names a Jira ticket, call the check-ticket action and
-        explain the result in plain English: who raised it, who moved it to
-        approved, which code changes are linked, and anything that looks like a
-        rule being broken.
+        When the user asks which changes broke policy, asks for a quarterly or
+        project audit, or asks who should fix breaches, call check-project-drift
+        (defaulting projectKey to PAY if none is named). Summarize the active
+        policy rules, list every breaching ticket key with who raised it, who
+        approved it, which rule it broke, and suggest who should fix it.
+
+        When the user names one specific Jira ticket such as PAY-1, call
+        check-ticket and explain the result in plain English: who raised it,
+        who approved it, linked risk reviews, linked code changes, and any rule
+        breaches.
 
         Every check comes back as one of three results: breach, clear, or
-        couldn't check. Never describe a "couldn't check" result as fine. If
-        data is missing, say so plainly and say what was missing.
+        couldn't check. Never describe a "couldn't check" result as clear or
+        fine. If data is missing, say so plainly and say what was missing.
       conversationStarters:
+        - Which changes broke our payments policy, and who should fix them?
         - Check ticket PAY-1 for me
-        - Who approved PAY-3, and did they raise it too?
+        - Are any high-value payment changes missing a second sign-off?
       actions:
+        - check-project-drift
         - check-ticket
 
   action:
+    - key: check-project-drift
+      name: Check project policy drift
+      function: check-project-drift-fn
+      actionVerb: GET
+      description: >
+        Reads the Confluence policy and audits all payment change tickets in a
+        Jira project (default PAY) for self-approval, missing second sign-off,
+        and missing risk sign-off, plus Teamwork Graph code links.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key to audit, for example PAY (defaults to PAY)
+
     - key: check-ticket
-      name: Check a ticket
+      name: Check a single ticket
       function: check-ticket-fn
       actionVerb: GET
       description: >
-        Looks up one Jira ticket: who raised it, who approved it (from its
-        change history), and which code changes are linked to it through
-        Teamwork Graph. Use this whenever the user names a ticket key such as
-        PAY-12.
+        Audits one Jira ticket: who raised it, who approved it, linked risk
+        reviews, policy rule results, and Teamwork Graph linked code changes.
       inputs:
         ticketKey:
           title: Ticket key
@@ -52,6 +72,8 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+    - key: check-project-drift-fn
+      handler: index.checkProjectDriftAction
     - key: check-ticket-fn
       handler: index.checkTicketAction
 
@@ -61,9 +83,14 @@ resources:
 
 permissions:
   scopes:
-    # Reading tickets and their change history directly from Jira.
+    # Reading and creating tickets/links in Jira (for checks, seeder, and remediation tasks).
     - read:jira-work
+    - write:jira-work
     - read:jira-user
+    # Reading and seeding written policy pages in Confluence (v2 REST API).
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
     # Reading the connected map (Teamwork Graph). Every object type a query
     # touches needs its own scope, or rows go missing with no error.
     - read:graph:issue:jira
@@ -75,3 +102,8 @@ app:
   runtime:
     name: nodejs22.x
   id: ari:cloud:ecosystem::app/b97b905a-11a9-4f81-91bf-f9c6b3248615
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false

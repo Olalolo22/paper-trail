@@ -401,9 +401,9 @@ export async function runSeedStep({ projectKey = 'PAY', step = 0 }) {
     });
     createdKeys.push(issue.key);
 
-    // Move through Approved (if Done or Approved) so Jira's real status matches the scenario.
+    // Move to the target status. Try Approved -> Done first, and if Approved has no outgoing
+    // transition to Done in this project's workflow, go straight to Done on fresh sites.
     if (s.targetStatus === 'Done') {
-      await transitionIssueTo(issue.key, 'Approved');
       await transitionIssueTo(issue.key, 'Done');
     } else if (s.targetStatus !== 'Open') {
       await transitionIssueTo(issue.key, s.targetStatus);

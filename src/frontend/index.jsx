@@ -54,6 +54,8 @@ const statBoxStyle = xcss({
 const formatMoney = (amount) =>
   typeof amount === 'number' ? `$${amount.toLocaleString('en-US')}` : 'No amount';
 
+const plural = (n, word, pluralWord = `${word}s`) => `${n} ${n === 1 ? word : pluralWord}`;
+
 const StatusPill = ({ status }) => {
   const look = STATUS_LOOK[status] ?? STATUS_LOOK.couldnt_check;
   return <Lozenge appearance={look.appearance}>{look.label}</Lozenge>;
@@ -271,10 +273,10 @@ const App = () => {
               title={`Active policy: ${audit.policy.pageTitle} (read live from Confluence)`}
             >
               <Text>
-                Parsed {audit.policy.rules.filter((r) => r.enabled).length} rules from Confluence · Two-sign-off
+                Parsed {plural(audit.policy.rules.filter((r) => r.enabled).length, 'rule')} from Confluence · Two-sign-off
                 threshold: {formatMoney(audit.policy.threshold)} · Teamwork Graph:{' '}
                 {audit.graph?.connected
-                  ? `Connected (${audit.graph.linkedPrCount} linked PRs found)`
+                  ? `Connected (${plural(audit.graph.linkedPrCount, 'linked PR')} found)`
                   : 'Unavailable'}
               </Text>
             </SectionMessage>
@@ -295,19 +297,19 @@ const App = () => {
             <Box xcss={statBoxStyle}>
               <Stack space="space.050">
                 <Lozenge appearance="removed">Breach</Lozenge>
-                <Heading as="h2">{audit.counts.breachTickets} tickets</Heading>
+                <Heading as="h2">{plural(audit.counts.breachTickets, 'ticket')}</Heading>
               </Stack>
             </Box>
             <Box xcss={statBoxStyle}>
               <Stack space="space.050">
                 <Lozenge appearance="success">Clear</Lozenge>
-                <Heading as="h2">{audit.counts.clearTickets} tickets</Heading>
+                <Heading as="h2">{plural(audit.counts.clearTickets, 'ticket')}</Heading>
               </Stack>
             </Box>
             <Box xcss={statBoxStyle}>
               <Stack space="space.050">
                 <Lozenge appearance="moved">Couldn't check</Lozenge>
-                <Heading as="h2">{audit.counts.couldntCheckTickets} tickets</Heading>
+                <Heading as="h2">{plural(audit.counts.couldntCheckTickets, 'ticket')}</Heading>
               </Stack>
             </Box>
             <Box xcss={statBoxStyle}>
@@ -321,7 +323,7 @@ const App = () => {
           {/* Main Tabs */}
           <Tabs id="paper-trail-tabs">
             <TabList>
-              <Tab>Drift board ({audit.counts.totalRuleBreaches} breaches)</Tab>
+              <Tab>Drift board ({plural(audit.counts.totalRuleBreaches, 'breach', 'breaches')})</Tab>
               <Tab>All tickets ({audit.counts.totalChanges})</Tab>
               <Tab>Single ticket inspector</Tab>
             </TabList>

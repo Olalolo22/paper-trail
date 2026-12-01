@@ -4,7 +4,7 @@
 
 A Forge app for Jira and Confluence, built for Codegeist 2026.
 
-Demo video (coming) · Install link (coming) · [The claim we're testing](#does-it-actually-work) · [Limitations](#limitations)
+Demo video (coming) · [**Install Paper Trail**](https://developer.atlassian.com/console/install/b97b905a-11a9-4f81-91bf-f9c6b3248615?signature=AYABeBuaZLj1YsY2%2BcYxMw8Ocw8AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB9tY49y8qakxHx0t8vxjAhQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDO2VNQEAo2fq6CDJaQIBEIA7XaUqX6%2Bgkcc3QkhDNHewPWE32gt7U2HImzL0r07cFcF%2FB0q1kIz2vwtNXWATJRp4uxgOGssbeD3yyl0AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHu8MWS%2B4hmvNhungUwKq7NAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQM3YWlyqxSOqfHfoKAAgEQgDvfs%2FN4IuzC8EeEW9%2BlrYZY0Cch8vWjNWaoDa3s2LLBkD9%2FSgzxCsbAk14C9tIsj2ApsbvMPjN%2BV5EO9gAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASlOj0CfQxxYVFFyw%2BwGQ74AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAx1GNhH0oFGUcjHeI8CARCAO1zUyi83i7mh0%2BxKKCeYfz1ZppxNPV4jUuxYXQu2d2o3EvMigGkmKuIjd5x2a%2F11B7fH2QJ1VsB%2B4Xh4AgAAAAAMAAAQAAAAAAAAAAAAAAAAAIMfG3NeTnDolH4mlvYh3gb%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADIsZVSUIE0E%2Fz1JvPs3ewq7tnQ5OehoznpFY6r13sDAcQEkaNcbIlvRr%2FYrSULQJj06SsK4T0K0m9MNYo6xIG983pA%3D&product=jira&product=confluence) · [The claim we're testing](#does-it-actually-work) · [Limitations](#limitations)
 
 ---
 
@@ -107,4 +107,4 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 - [x] Test run and results
 - [x] Fresh install tested on a second site (`one-atlas-hpul.atlassian.net`)
 - [ ] Demo video
-- [ ] Public install link added above
+- [x] Public install link added above

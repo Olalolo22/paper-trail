@@ -93,17 +93,40 @@ async function getCloudId(contextCloudId) {
   return json.cloudId;
 }
 
+function toTime(value) {
+  const t = Date.parse(value ?? '');
+  return Number.isFinite(t) ? t : null;
+}
+
+function formatTime(value) {
+  const t = toTime(value);
+  return t === null ? 'unknown time' : new Date(t).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+}
+
+function formatGap(ms) {
+  const sec = Math.max(1, Math.round(ms / 1000));
+  if (sec < 120) return `${sec} second${sec === 1 ? '' : 's'}`;
+  const min = Math.round(sec / 60);
+  if (min < 120) return `${min} minutes`;
+  const hrs = Math.round(min / 60);
+  if (hrs < 48) return `${hrs} hours`;
+  return `${Math.round(hrs / 24)} days`;
+}
+
 // Read Jira changelog for one ticket to extract real status transitions to Approved/Done.
+// Also records when the ticket was (most recently) marked Done, for the risk sign-off order check.
 async function fetchApprovalsFromChangelog(issueKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/changelog?maxResults=100`);
   if (!res.ok) {
-    return { ok: false, reason: `Jira returned ${res.status}`, approvals: [] };
+    return { ok: false, reason: `Jira returned ${res.status}`, approvals: [], doneAt: null };
   }
   const json = await res.json();
   const approvals = [];
+  let doneAt = null;
   for (const entry of json.values ?? []) {
     for (const item of entry.items ?? []) {
-      if (item.field === 'status' && APPROVED_STATUS_RE.test(item.toString ?? '')) {
+      if (item.field !== 'status') continue;
+      if (APPROVED_STATUS_RE.test(item.toString ?? '')) {
         approvals.push({
           by: entry.author?.displayName ?? 'Unknown',
           byId: entry.author?.accountId ?? null,
@@ -111,9 +134,36 @@ async function fetchApprovalsFromChangelog(issueKey) {
           to: item.toString,
         });
       }
+      if (DONE_STATUS_RE.test(item.toString ?? '')) {
+        const t = toTime(entry.created);
+        if (t !== null && (doneAt === null || t > toTime(doneAt))) doneAt = entry.created;
+      }
     }
   }
-  return { ok: true, approvals };
+  return { ok: true, approvals, doneAt };
+}
+
+// Read when a linked Risk Review was first moved into an approved/done status.
+// Cached per audit so a Risk Review shared by several changes is only read once.
+async function fetchRiskApprovalTime(riskKey, cache) {
+  if (cache?.has(riskKey)) return cache.get(riskKey);
+  const promise = (async () => {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${riskKey}/changelog?maxResults=100`);
+    if (!res.ok) return { ok: false, reason: `Jira returned ${res.status}`, approvedAt: null };
+    const json = await res.json();
+    let approvedAt = null;
+    for (const entry of json.values ?? []) {
+      for (const item of entry.items ?? []) {
+        if (item.field === 'status' && RISK_APPROVED_RE.test(item.toString ?? '')) {
+          const t = toTime(entry.created);
+          if (t !== null && (approvedAt === null || t < toTime(approvedAt))) approvedAt = entry.created;
+        }
+      }
+    }
+    return { ok: true, approvedAt };
+  })();
+  cache?.set(riskKey, promise);
+  return promise;
 }
 
 // Collect linked Risk Review issues and existing Paper Trail remediation tasks from issue.fields.issuelinks.
@@ -145,7 +195,11 @@ function inspectIssueLinks(issue, issuesByKey) {
 }
 
 // Evaluate one Jira payment change ticket against the active Confluence policy.
-export async function evaluateTicket(issue, policy, { cloudId, issuesByKey = new Map(), includeGraph = true } = {}) {
+export async function evaluateTicket(
+  issue,
+  policy,
+  { cloudId, issuesByKey = new Map(), includeGraph = true, riskCache = new Map() } = {}
+) {
   const key = issue.key;
   const summary = issue.fields?.summary ?? '(No summary)';
   const statusName = issue.fields?.status?.name ?? 'Unknown';
@@ -308,18 +362,49 @@ export async function evaluateTicket(issue, policy, { cloudId, issuesByKey = new
         detail: `Marked "${statusName}" with no linked Risk Review ticket.`,
       };
     } else {
-      const approvedRisk = riskReviews.find((r) => r.approved);
-      if (approvedRisk) {
-        ruleResults['risk-signoff'] = {
-          status: CLEAR,
-          detail: `Linked Risk Review ${approvedRisk.key} is "${approvedRisk.status}".`,
-        };
-      } else {
+      const approvedRisks = riskReviews.filter((r) => r.approved);
+      if (approvedRisks.length === 0) {
         const list = riskReviews.map((r) => `${r.key} ("${r.status}")`).join(', ');
         ruleResults['risk-signoff'] = {
           status: BREACH,
           detail: `Marked "${statusName}", but linked Risk Review ${list} is not approved/done.`,
         };
+      } else {
+        // Sign-off only counts if it existed before the change was marked Done.
+        const timings = await Promise.all(
+          approvedRisks.map(async (r) => ({ ...r, ...(await fetchRiskApprovalTime(r.key, riskCache)) }))
+        );
+        for (const t of timings) {
+          const match = riskReviews.find((r) => r.key === t.key);
+          if (match) match.approvedAt = t.approvedAt;
+        }
+        const doneTime = toTime(changelog.doneAt);
+        const known = timings.filter((t) => t.ok && toTime(t.approvedAt) !== null);
+        const inTime = known.find((t) => doneTime !== null && toTime(t.approvedAt) <= doneTime);
+
+        if (inTime) {
+          ruleResults['risk-signoff'] = {
+            status: CLEAR,
+            detail: `Linked Risk Review ${inTime.key} was approved (${formatTime(inTime.approvedAt)}) before this change was marked Done (${formatTime(changelog.doneAt)}).`,
+          };
+        } else if (doneTime === null || known.length < timings.length) {
+          const why = !changelog.ok
+            ? `couldn't read this ticket's history (${changelog.reason})`
+            : doneTime === null
+              ? `couldn't find when this ticket was marked Done in its history`
+              : `couldn't read when ${timings.filter((t) => !known.includes(t)).map((t) => t.key).join(', ')} was approved`;
+          ruleResults['risk-signoff'] = {
+            status: COULDNT_CHECK,
+            detail: `A linked Risk Review is approved, but we ${why}, so we can't confirm sign-off came before Done.`,
+          };
+        } else {
+          const first = known.reduce((a, b) => (toTime(a.approvedAt) <= toTime(b.approvedAt) ? a : b));
+          const gap = formatGap(toTime(first.approvedAt) - doneTime);
+          ruleResults['risk-signoff'] = {
+            status: BREACH,
+            detail: `Marked "${statusName}" at ${formatTime(changelog.doneAt)}, but Risk Review ${first.key} was only approved ${gap} later (${formatTime(first.approvedAt)}). Sign-off came after the change was finished.`,
+          };
+        }
       }
     }
   }
@@ -380,6 +465,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
   const searchJson = await searchRes.json();
   const allIssues = searchJson.issues ?? [];
   const issuesByKey = new Map(allIssues.map((i) => [i.key, i]));
+  const riskCache = new Map();
 
   const changeIssues = allIssues.filter((i) => !isRiskReviewIssue(i) && !isRemediationIssue(i));
   const riskIssueCount = allIssues.filter(isRiskReviewIssue).length;
@@ -390,6 +476,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
     evaluateTicket(issue, policy, {
       cloudId,
       issuesByKey,
+      riskCache,
       includeGraph: graphConn.status === 'ok',
     })
   );

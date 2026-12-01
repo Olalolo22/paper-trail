@@ -31,3 +31,7 @@ Every change to the plan goes here, with the date and the reason. This is how we
 
 
 
+
+## 1 December 2026: the 13 "false alarms" may not be false
+
+An outside review pointed out that on the benchmark site, the seeder marked each clean change `Done` about 2 seconds *before* linking its approved Risk Review. Read strictly, "no finishing without risk sign-off" means the sign-off must exist before Done, so plain Rovo's 13 flags were arguably correct. Paper Trail only checks whether an approved Risk Review is linked at the time of the check, so it would pass a sign-off added after the fact. We've kept the original numbers, labelled them as debatable in the README, and listed the missing order check as a limitation. The seeder fix (Risk Review first, then Done) is already in place for new sites.

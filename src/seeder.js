@@ -278,7 +278,7 @@ async function createJiraTask({ projectKey, summary, labels, lines }) {
   return res.json();
 }
 
-async function transitionIssueTo(issueKey, targetStatus) {
+async function transitionIssueTo(issueKey, targetStatus, { isRiskReview = false } = {}) {
   if (!targetStatus || /^open$/i.test(targetStatus)) return;
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`);
   if (!res.ok) return;
@@ -289,7 +289,7 @@ async function transitionIssueTo(issueKey, targetStatus) {
       t.to?.name?.toLowerCase() === targetStatus.toLowerCase() ||
       t.name?.toLowerCase() === targetStatus.toLowerCase()
   );
-  const fuzzy =
+  let chosen =
     exact ??
     transitions.find((t) => {
       const toName = (t.to?.name ?? '').toLowerCase();
@@ -299,11 +299,23 @@ async function transitionIssueTo(issueKey, targetStatus) {
       return false;
     });
 
-  if (!fuzzy) return;
+  // Fallback for fresh Jira Kanban/Scrum sites that don't have a custom "Approved" status yet:
+  // - Risk reviews fall back to Done/Completed (counts as signed off).
+  // - Payment change tickets fall back to In Progress (so they aren't prematurely marked Done).
+  if (!chosen && /approv/i.test(targetStatus)) {
+    chosen = transitions.find((t) => {
+      const toName = (t.to?.name ?? '').toLowerCase();
+      return isRiskReview
+        ? /(done|complete|resolv|clos)/i.test(toName)
+        : /(in progress|review|selected)/i.test(toName);
+    });
+  }
+
+  if (!chosen) return;
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ transition: { id: fuzzy.id } }),
+    body: JSON.stringify({ transition: { id: chosen.id } }),
   });
 }
 
@@ -420,7 +432,7 @@ export async function runSeedStep({ projectKey = 'PAY', step = 0 }) {
           `Review status: ${s.riskReview.targetStatus}.`,
         ],
       });
-      await transitionIssueTo(riskIssue.key, s.riskReview.targetStatus);
+      await transitionIssueTo(riskIssue.key, s.riskReview.targetStatus, { isRiskReview: true });
       await linkIssues(riskIssue.key, issue.key);
     }
   }

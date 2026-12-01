@@ -49,13 +49,18 @@ A compliance tool that says "all clear" when it actually saw nothing is worse th
 3. Click **Run check** and look at the drift board.
 4. Open Rovo, pick the Paper Trail agent, and ask: *"Which changes broke our payments policy, and who should fix them?"*
 
-Full setup notes, including the permissions the app asks for, are in the setup guide (coming).
+**Permissions the app asks for** (all declared in [`manifest.yml`](manifest.yml); the app runs on Atlassian and sends no data anywhere else):
+- **Jira:** read tickets and users (`read:jira-work`, `read:jira-user`), and create tickets and links (`write:jira-work`), used by the sample seeder and the "Create Jira fix task" button.
+- **Confluence:** read spaces and pages (`read:space:confluence`, `read:page:confluence`), and create pages (`write:page:confluence`), used only to seed the sample policy page.
+- **Teamwork Graph:** read Jira issues, external pull requests, repositories and Atlassian users (`read:graph:*`), used to follow tickets to their linked code changes.
+
+Paper Trail must be installed in Jira. Installing it in Confluence too is optional but recommended: without Confluence it falls back to the built-in sample rules and says so on screen.
 
 ## How it works, simply
 
 - **The policy** comes from your Confluence pages.
 - **What happened** comes from each Jira ticket's history, so we can see who moved it to "Approved" and when.
-- **The connections** come from Atlassian's Teamwork Graph, the map that links tickets, pages, people and code together. If your site has Bitbucket connected, Paper Trail also follows tickets to their code reviews and checks who reviewed them.
+- **The connections** come from Atlassian's Teamwork Graph, the map that links tickets, pages, people and code together. If your site has GitHub or Bitbucket connected, Paper Trail also follows tickets to their linked pull requests.
 - **The explaining** is done by Rovo, Atlassian's AI. Paper Trail does the checking, and Rovo turns the results into plain answers.
 
 The core checks only need Jira and Confluence. Code reviews are a bonus layer when a repository is connected.
@@ -75,13 +80,13 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 
 | Setup | Breaches caught (of 7) | False alarms (of 18 clean) |
 |---|---:|---:|
-| Plain Rovo, finds context itself | **6 / 7** | **13 / 18** |
+| Plain Rovo, finds context itself | **6 / 7** | **13 / 18** (see note below) |
 | Plain Rovo, handed the links | **7 / 7** | **0 / 18** |
 | Paper Trail (Drift Board + Rovo Agent) | **7 / 7** | **0 / 18** |
 
 **Honest verdict on our pre-registered claim:**
 - **Our recall claim failed.** Plain Rovo caught **6 of 7** planted breaches on its own (above our pre-registered failure threshold of 4), only missing `PAY-4` (a `$42,000` single-approver change still in *Selected for Development*).
-- **What the control test proved instead:** When left to gather context itself, Plain Rovo produced **13 false alarms out of 18 clean tickets** (flagging 19 of 25 tickets as breaches because the seeder linked each Risk Review ~2 seconds after marking the change `Done`, which Rovo treated as a timing breach). The moment we handed Plain Rovo the exact ticket-to-Risk-Review map in the control test, it jumped to **7/7 caught and 0/18 false alarms** — confirming that the real problem is **deterministic context assembly and noise-free auditing**, not raw LLM intelligence.
+- **What the control test proved instead:** When left to gather context itself, Plain Rovo produced **13 false alarms out of 18 clean tickets** (flagging 19 of 25 tickets as breaches because the seeder linked each Risk Review ~2 seconds after marking the change `Done`, which Rovo treated as a timing breach). **Calling these "false alarms" is debatable.** Read strictly, "no finishing without risk sign-off" means the sign-off must exist *before* Done, and for those ~2 seconds it didn't. Plain Rovo was arguably right, and Paper Trail, which only checks whether an approved Risk Review is linked *now*, would miss a real-world version of this breach (see Limitations). The moment we handed Plain Rovo the exact ticket-to-Risk-Review map in the control test, it jumped to **7/7 caught and 0/18 false alarms** — confirming that the real problem is **deterministic context assembly and noise-free auditing**, not raw LLM intelligence.
 - **Why Paper Trail still matters:** Paper Trail runs deterministic rule checks directly against your live Confluence policy, Jira history, 2-hop Risk Review links, and Teamwork Graph PR links — hitting **7/7 with 0/18 false alarms** every single run in both the Drift Board and Rovo Chat, plus one-click Jira remediation tasks. (We also fixed the seeder ordering afterward so fresh sites create Risk Reviews *before* marking changes `Done`, and logged both the original run and the fix in the [decisions log](docs/DECISIONS.md).)
 
 ## Limitations
@@ -90,6 +95,7 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 - **The test is small.** Seven breaches is enough to show a pattern, not to prove a percentage.
 - **It checks when you ask.** Atlassian only lets this kind of app read the connected map on behalf of the person using it, so Paper Trail checks when someone opens it or asks Rovo. It doesn't scan overnight on its own.
 - **Three rule types to start.** Rules written in unusual ways may not be understood yet.
+- **Risk sign-off order isn't checked yet.** The "no finishing without risk sign-off" rule checks that an approved Risk Review is linked *now*. It does not yet check that the review was approved *before* the change was marked Done, so a sign-off added after the fact passes. This is the reason for the debatable 13 "false alarms" in the results above.
 - **Teamwork Graph access is still new.** Parts of it are in preview, so some links may be missing on some sites. When that happens, you'll see "Couldn't check", not a false "Clear".
 
 ## Built for Codegeist 2026

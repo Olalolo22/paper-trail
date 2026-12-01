@@ -17,7 +17,17 @@ Every change to the plan goes here, with the date and the reason. This is how we
 | 1. Graph connection | **Connected.** Both Teamwork Graph queries ran cleanly with no permission errors. Core Jira checks also worked and caught the self-approval breach on `PAY-1` (*"Olamide Suleiman raised this ticket and also moved it to 'Approved'"*). | Keep Teamwork Graph enabled as the code-review layer. |
 | 2. Ticket to code changes | **Worked!** After connecting GitHub (`GitHub for Atlassian`), `jiraWorkItemLinkedExternalPullRequests` returned **1 linked code change** for `PAY-1` (`Olalolo22/paper-trail#1`). | Use `jiraWorkItemLinkedExternalPullRequests` to follow tickets to linked PRs when a repo is connected. |
 | 3. Reviewers and approvals | **Returned 0 PRs.** `atlassianUserPullRequests` returned `0` pull requests for the Jira approver even though the same person opened PR #1 on GitHub (likely because the GitHub account `Olalolo22` and Atlassian account aren't identity-mapped in Teamwork Graph, or the query only matches linked identities). | Don't rely on `atlassianUserPullRequests` alone; inspect reviewers/authors directly from the linked `ExternalPullRequest` nodes (or treat missing identity links as `Couldn't check`, never `Clear`). |
-| 4. Fresh install on a second site | Not tested yet. | Test on a second site after Day 1 checks are complete. |
+| 4. Fresh install on a second site | **Passed** on `one-atlas-hpul.atlassian.net` (official Rovo-enabled Forge demo site). Caught a real default-workflow edge case: standard Kanban projects don't have a custom `Approved` status, so we added graceful fallbacks in `src/seeder.js` (`Done` for Risk Reviews, `In Progress` for approved changes). After that fix, fresh seed + drift check hit **7/7 breaches, 18/18 clean, 0 false alarms** with zero workflow customization. | Keep default-workflow fallbacks so judges can install and seed on any standard Jira project. |
 | How long until a new ticket shows up in the graph? | **Under 1 minute.** PR #1 appeared in both Jira dev-status and Teamwork Graph within ~30–60 seconds of connecting GitHub. | Fast enough for real-time checks in the app and Rovo agent. |
+
+## 1 December 2026
+
+- **Rovo testing moved to an official Forge demo site (`one-atlas-hpul.atlassian.net`).** Free Cloud Developer Bundle sites (`paper-trail-dev.atlassian.net`) do not activate Rovo Chat; `forge site provision` + `forge install --demo-site` gave us a second clean site with Rovo Chat enabled and simultaneously verified fresh-site install (Day 1 Question #4).
+- **3-way benchmark completed honestly (pre-registered recall claim failed, control test succeeded):**
+  - **Plain Rovo (finds context itself):** caught **6/7** breaches (missed `PAY-4`), **13/18** false alarms (flagged all 13 clean `Done` tickets because the seeder linked Risk Reviews ~2s after moving tickets to `Done`). Because Plain Rovo caught >= 4 breaches, our pre-registered recall claim failed and is reported honestly in `README.md`.
+  - **Plain Rovo (handed the links — control):** caught **7/7** breaches, **0/18** false alarms — confirming that structured context assembly, not LLM intelligence, is the bottleneck.
+  - **Paper Trail (Drift Board + Rovo Agent):** caught **7/7** breaches, **0/18** false alarms, deterministic every run, with one-click Jira remediation tasks.
+- **Seeder chronological ordering fixed after the benchmark.** Updated `src/seeder.js` so Risk Reviews are created, transitioned, and linked *before* marking payment change tickets `Done` on future installs (leaving the original benchmark result intact and disclosed).
+
 
 

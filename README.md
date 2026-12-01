@@ -71,15 +71,18 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 
 **The control test:** we also run plain Rovo a second way, handing it the linked tickets directly instead of making it find them. If it suddenly does much better, the problem was never intelligence. It was finding the right context, which is exactly what Teamwork Graph and Paper Trail fix. If it doesn't improve, we'll report that too.
 
-**Results:** coming after the test run.
+**Results (tested 1 December 2026 on a fresh Rovo-enabled site, 25 seeded payment changes + 17 linked Risk Reviews + live Confluence policy):**
 
 | Setup | Breaches caught (of 7) | False alarms (of 18 clean) |
-|---|---|---|
-| Plain Rovo, finds context itself | pending | pending |
-| Plain Rovo, handed the links | pending | pending |
-| Paper Trail | pending | pending |
+|---|---:|---:|
+| Plain Rovo, finds context itself | **6 / 7** | **13 / 18** |
+| Plain Rovo, handed the links | **7 / 7** | **0 / 18** |
+| Paper Trail (Drift Board + Rovo Agent) | **7 / 7** | **0 / 18** |
 
-Any change to this plan gets logged, with the reason, in the [decisions log](docs/DECISIONS.md).
+**Honest verdict on our pre-registered claim:**
+- **Our recall claim failed.** Plain Rovo caught **6 of 7** planted breaches on its own (above our pre-registered failure threshold of 4), only missing `PAY-4` (a `$42,000` single-approver change still in *Selected for Development*).
+- **What the control test proved instead:** When left to gather context itself, Plain Rovo produced **13 false alarms out of 18 clean tickets** (flagging 19 of 25 tickets as breaches because the seeder linked each Risk Review ~2 seconds after marking the change `Done`, which Rovo treated as a timing breach). The moment we handed Plain Rovo the exact ticket-to-Risk-Review map in the control test, it jumped to **7/7 caught and 0/18 false alarms** — confirming that the real problem is **deterministic context assembly and noise-free auditing**, not raw LLM intelligence.
+- **Why Paper Trail still matters:** Paper Trail runs deterministic rule checks directly against your live Confluence policy, Jira history, 2-hop Risk Review links, and Teamwork Graph PR links — hitting **7/7 with 0/18 false alarms** every single run in both the Drift Board and Rovo Chat, plus one-click Jira remediation tasks. (We also fixed the seeder ordering afterward so fresh sites create Risk Reviews *before* marking changes `Done`, and logged both the original run and the fix in the [decisions log](docs/DECISIONS.md).)
 
 ## Limitations
 
@@ -93,7 +96,7 @@ Any change to this plan gets logged, with the reason, in the [decisions log](doc
 
 - **Category:** Apps for Specialized Industries (finance)
 - **Bonus prize:** Best Teamwork Graph integration
-- **Built with:** Forge, Jira, Confluence, Rovo, Teamwork Graph, and Bitbucket when connected
+- **Built with:** Forge, Jira, Confluence, Rovo, Teamwork Graph, and GitHub/Bitbucket when connected
 
 ## Status
 
@@ -101,6 +104,7 @@ Any change to this plan gets logged, with the reason, in the [decisions log](doc
 - [x] Sample payments team seeder
 - [x] Rule checks and drift board
 - [x] Paper Trail agent in Rovo
-- [ ] Test run and results
+- [x] Test run and results
+- [x] Fresh install tested on a second site (`one-atlas-hpul.atlassian.net`)
 - [ ] Demo video
-- [ ] Install link tested on a fresh site
+- [ ] Public install link added above

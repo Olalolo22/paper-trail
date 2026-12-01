@@ -413,15 +413,8 @@ export async function runSeedStep({ projectKey = 'PAY', step = 0 }) {
     });
     createdKeys.push(issue.key);
 
-    // Move to the target status. Try Approved -> Done first, and if Approved has no outgoing
-    // transition to Done in this project's workflow, go straight to Done on fresh sites.
-    if (s.targetStatus === 'Done') {
-      await transitionIssueTo(issue.key, 'Done');
-    } else if (s.targetStatus !== 'Open') {
-      await transitionIssueTo(issue.key, s.targetStatus);
-    }
-
-    // Create and link real Risk Review ticket when present in the scenario.
+    // Create, transition, and link the Risk Review BEFORE marking the change ticket Done
+    // so Jira timestamps reflect realistic chronological order.
     if (s.riskReview) {
       const riskIssue = await createJiraTask({
         projectKey: cleanKey,
@@ -434,6 +427,13 @@ export async function runSeedStep({ projectKey = 'PAY', step = 0 }) {
       });
       await transitionIssueTo(riskIssue.key, s.riskReview.targetStatus, { isRiskReview: true });
       await linkIssues(riskIssue.key, issue.key);
+    }
+
+    // Move to the target status after any linked Risk Review is in place.
+    if (s.targetStatus === 'Done') {
+      await transitionIssueTo(issue.key, 'Done');
+    } else if (s.targetStatus !== 'Open') {
+      await transitionIssueTo(issue.key, s.targetStatus);
     }
   }
 

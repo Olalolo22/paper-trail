@@ -6,13 +6,15 @@ export const DEFAULT_THRESHOLD = 10000;
 
 export const SAMPLE_POLICY_STORAGE_HTML = [
   '<h1>Payments Change Policy</h1>',
-  '<p>Every production payment change tracked in Jira (project PAY) must follow these three controls. Paper Trail compares this policy directly against Jira change history and linked reviews.</p>',
+  '<p>Every production payment change tracked in Jira (project PAY) must follow these four controls. Paper Trail compares this policy directly against Jira change history, linked Risk Reviews, and Teamwork Graph code commits.</p>',
   '<h2>1. No self-approval</h2>',
   '<p>Anyone who raises a payment change cannot approve it. The person who creates or requests a ticket must not be one of its approvers.</p>',
   '<h2>2. Big changes need two sign-offs</h2>',
   '<p>Any payment change above <strong>$10,000</strong> requires approval from at least <strong>two different approvers</strong> before release.</p>',
   '<h2>3. No finishing without risk sign-off</h2>',
-  '<p>No payment change may be marked <strong>Done</strong> without a linked <strong>Risk Review</strong> ticket that is itself in an <strong>Approved</strong> or <strong>Done</strong> status.</p>',
+  '<p>No payment change may be marked <strong>Done</strong> without a linked <strong>Risk Review</strong> ticket that is itself in an <strong>Approved</strong> or <strong>Done</strong> status beforehand.</p>',
+  '<h2>4. No code commits after approval</h2>',
+  '<p>Once a payment change is approved in Jira, no new <strong>code commits</strong> may be pushed to its linked pull requests without fresh sign-off (checked via Teamwork Graph when GitHub or Bitbucket is connected).</p>',
 ].join('');
 
 export function stripHtml(html) {
@@ -36,6 +38,8 @@ const TWO_SIGNOFFS_RE =
   /two\s+(different\s+)?(sign[- ]?offs?|approvers?|reviews?)|dual\s+approv|second\s+sign[- ]?off/i;
 const TWO_SIGNOFFS_HEADING_RE =
   /two\s+(different\s+)?(sign[- ]?offs?|approvers?|reviews?)|dual\s+approv|second\s+sign[- ]?off|big\s+changes/i;
+const POST_APPROVAL_COMMIT_RE =
+  /(code\s+)?commits?\s+(pushed\s+)?after\s+approv|code\s+(changes?|modif\w+|pushed)\s+after\s+approv|no\s+(new\s+)?(code\s+)?commits?\b/i;
 
 function parseDollarValue(match) {
   if (!match) return null;
@@ -95,6 +99,9 @@ export function parsePolicyText(text) {
     !clean ||
     /risk\s+(sign[- ]?off|review)|linked\s+risk/.test(lower);
 
+  // Rule 4: No code commits after approval (via Teamwork Graph PR -> Commit traversal)
+  const postApprovalCommitsEnabled = !clean || POST_APPROVAL_COMMIT_RE.test(clean);
+
   const formattedThreshold = `$${threshold.toLocaleString('en-US')}`;
 
   return {
@@ -118,6 +125,13 @@ export function parsePolicyText(text) {
         name: 'No finishing without risk sign-off',
         enabled: riskSignoffEnabled,
         description: 'A change cannot be marked Done without a linked Risk Review approved before it was finished.',
+      },
+      {
+        id: 'no-commits-after-approval',
+        name: 'No code commits after approval (Teamwork Graph)',
+        enabled: postApprovalCommitsEnabled,
+        description:
+          'No non-merge code commits may be created on linked pull requests after the Jira ticket was approved.',
       },
     ],
   };

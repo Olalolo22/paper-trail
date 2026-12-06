@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mockChangelogs, resetMocks } from './mock-forge-api.mjs';
+import {
+  mockChangelogs,
+  mockCustomGraphResponses,
+  mockGraphResponses,
+  resetMocks,
+} from './mock-forge-api.mjs';
 import {
   DEFAULT_THRESHOLD,
   SAMPLE_POLICY_STORAGE_HTML,
@@ -28,9 +33,9 @@ const adf = (text) => ({
 
 const defaultPolicy = parsePolicyText(stripHtml(SAMPLE_POLICY_STORAGE_HTML));
 
-test('parsePolicyText parses default Confluence policy HTML', () => {
+test('parsePolicyText parses default Confluence policy HTML with 4 rules', () => {
   assert.equal(defaultPolicy.threshold, 10000);
-  assert.equal(defaultPolicy.rules.length, 3);
+  assert.equal(defaultPolicy.rules.length, 4);
   assert.ok(defaultPolicy.rules.every((r) => r.enabled));
 });
 
@@ -47,6 +52,7 @@ test('extractPolicyThreshold ignores unrelated dollar amounts before the two-sig
   const parsed = parsePolicyText(text);
   assert.equal(parsed.threshold, 25000);
   assert.match(parsed.rules[1].name, /\$25,000/);
+  assert.equal(parsed.rules[3].enabled, false);
 });
 
 test('extractPolicyThreshold handles heading followed by amount sentence and $k shorthand', () => {
@@ -187,6 +193,73 @@ test('Rule 3: requires Risk Review approval BEFORE Done and returns couldnt_chec
   mockChangelogs.set('PAY-308', 404);
   const missingHistory = await evaluateTicket(makeDoneIssue('PAY-307', 'PAY-308'), defaultPolicy, { includeGraph: false });
   assert.equal(missingHistory.ruleResults['risk-signoff'].status, 'couldnt_check');
+});
+
+test('Rule 4 (Teamwork Graph): catches post-approval commit, ignores PR merge commit, returns couldnt_check if unlinked', async () => {
+  resetMocks();
+  const cloudId = 'cloud-1';
+  const makePrAndCommits = (issueId, commits) => {
+    const ari = `ari:cloud:jira:${cloudId}:issue/${issueId}`;
+    mockGraphResponses.set(ari, {
+      data: {
+        jiraWorkItemLinkedExternalPullRequests: {
+          edges: [{ node: { id: 'pr-1', displayId: '#1', displayName: 'PR #1', lastUpdatedAt: '2026-11-28T10:46:11.000Z' } }],
+        },
+      },
+    });
+    mockCustomGraphResponses.set(ari, {
+      data: {
+        customQuery: {
+          edges: commits.map((c) => ({
+            node: {
+              columns: [
+                { key: 'pr', value: { __typename: 'CypherQueryResultNode', data: { id: 'pr-1', displayId: '#1', displayName: 'PR #1', status: 'MERGED' } } },
+                { key: 'commit', value: { __typename: 'CypherQueryResultNode', data: c } },
+              ],
+            },
+          })),
+        },
+      },
+    });
+  };
+
+  // Case A: Non-merge commit created 29 minutes AFTER Jira Approved -> Breach
+  mockChangelogs.set('PAY-501', [
+    statusTransition('Approved', '2026-11-28T04:15:10.000Z', { id: 'u-priya', name: 'Priya Patel' }),
+  ]);
+  makePrAndCommits('501', [
+    { id: 'c1', displayId: '49471ac', hash: '49471ac', message: 'PAY-1: Test change', createdAt: '2026-11-28T04:44:26.000Z', author: { name: null, email: 'dev@example.com' } },
+    { id: 'c2', displayId: '962266f', hash: '962266f', message: 'Merge pull request #1 from branch', createdAt: '2026-11-28T10:46:11.000Z', author: { name: 'Dev', email: 'dev@example.com' } },
+  ]);
+  const breachIssue = {
+    key: 'PAY-501',
+    id: '501',
+    fields: { summary: 'Change ($5,000)', status: { name: 'Approved' }, reporter: { accountId: 'u-maya', displayName: 'Maya' }, labels: [], issuelinks: [] },
+  };
+  const breachRes = await evaluateTicket(breachIssue, defaultPolicy, { cloudId, includeGraph: true });
+  assert.equal(breachRes.ruleResults['no-commits-after-approval'].status, 'breach');
+  assert.match(breachRes.ruleResults['no-commits-after-approval'].detail, /49471ac.*29 minutes after approval/);
+
+  // Case B: Code commit BEFORE approval, only PR merge commit AFTER approval -> Clear
+  mockChangelogs.set('PAY-502', [
+    statusTransition('Approved', '2026-11-28T05:00:00.000Z', { id: 'u-priya', name: 'Priya Patel' }),
+  ]);
+  makePrAndCommits('502', [
+    { id: 'c1', displayId: '49471ac', hash: '49471ac', message: 'PAY-2: Safe code', createdAt: '2026-11-28T04:44:26.000Z', author: { name: 'Maya', email: 'maya@example.com' } },
+    { id: 'c2', displayId: '962266f', hash: '962266f', message: 'Merge pull request #1 from branch', createdAt: '2026-11-28T10:46:11.000Z', author: { name: 'Priya', email: 'priya@example.com' } },
+  ]);
+  const cleanIssue = { ...breachIssue, key: 'PAY-502', id: '502' };
+  const cleanRes = await evaluateTicket(cleanIssue, defaultPolicy, { cloudId, includeGraph: true });
+  assert.equal(cleanRes.ruleResults['no-commits-after-approval'].status, 'clear');
+  assert.match(cleanRes.ruleResults['no-commits-after-approval'].detail, /1 PR merge commit excluded/);
+
+  // Case C: Approved ticket with no linked PRs returned by Teamwork Graph -> Couldn't check
+  mockChangelogs.set('PAY-503', [
+    statusTransition('Approved', '2026-11-28T05:00:00.000Z', { id: 'u-priya', name: 'Priya Patel' }),
+  ]);
+  const unlinkedIssue = { ...breachIssue, key: 'PAY-503', id: '503' };
+  const unlinkedRes = await evaluateTicket(unlinkedIssue, defaultPolicy, { cloudId, includeGraph: true });
+  assert.equal(unlinkedRes.ruleResults['no-commits-after-approval'].status, 'couldnt_check');
 });
 
 test('Sample change record fallback activates ONLY for paper-trail-sample tickets on 1-user sites', async () => {

@@ -1,10 +1,18 @@
 import api, { route } from '@forge/api';
-import { BREACH, CLEAR, COULDNT_CHECK, checkGraphConnection, checkLinkedPullRequests } from './checks';
+import {
+  BREACH,
+  CLEAR,
+  COULDNT_CHECK,
+  checkGraphConnection,
+  checkLinkedPrCommits,
+  checkLinkedPullRequests,
+} from './checks';
 import { loadPolicy } from './policy';
 
 const DONE_STATUS_RE = /^(done|completed|resolved|closed)$/i;
 const APPROVED_STATUS_RE = /approv/i;
 const RISK_APPROVED_RE = /(approv|done|completed|resolved|closed)/i;
+const MERGE_COMMIT_RE = /^merge\s+(pull\s+request|branch|remote-tracking\s+branch)\b/i;
 const SAMPLE_LABEL = 'paper-trail-sample';
 const RISK_LABEL = 'risk-review';
 const REMEDIATION_LABEL = 'paper-trail-remediation';
@@ -261,12 +269,15 @@ export async function evaluateTicket(
   // 2. Inspect linked Risk Reviews & existing remediation tasks.
   const { riskReviews, remediationTasks } = inspectIssueLinks(issue, issuesByKey);
 
-  // 3. Optional bonus layer: Teamwork Graph linked code changes (PRs).
+  // 3. Teamwork Graph layer: linked PRs + 2-hop PR -> Commit traversal (Persisted Cypher).
   let linkedPrs = [];
+  let linkedCommits = [];
   let graphStatus = COULDNT_CHECK;
   let graphDetail = includeGraph
     ? 'Site cloud ID unavailable; skipped Teamwork Graph lookup.'
     : 'Teamwork Graph unavailable; skipped linked code check.';
+  let commitGraphStatus = COULDNT_CHECK;
+  let commitGraphDetail = 'No linked pull requests found to inspect commits.';
   if (includeGraph && cloudId) {
     const prCheck = await checkLinkedPullRequests(issue, cloudId);
     graphStatus = prCheck.status;
@@ -278,6 +289,14 @@ export async function evaluateTicket(
         displayName: pr.displayName,
         lastUpdatedAt: pr.lastUpdatedAt,
       }));
+    }
+    if (linkedPrs.length > 0) {
+      const commitCheck = await checkLinkedPrCommits(issue, cloudId);
+      commitGraphStatus = commitCheck.status;
+      commitGraphDetail = commitCheck.detail;
+      if (Array.isArray(commitCheck.raw)) {
+        linkedCommits = commitCheck.raw;
+      }
     }
   }
 
@@ -413,6 +432,73 @@ export async function evaluateTicket(
     }
   }
 
+  // Rule 4: No code commits after approval (via Teamwork Graph Jira -> PR -> Commit traversal)
+  if (rulesById['no-commits-after-approval']?.enabled) {
+    const approvalAt = nativeApprovals.at(-1)?.at ?? lastApprovedAt;
+    const approvalTime = toTime(approvalAt);
+
+    if (approverEntries.length === 0) {
+      ruleResults['no-commits-after-approval'] = {
+        status: CLEAR,
+        detail: 'No approval recorded on this ticket yet.',
+      };
+    } else if (!includeGraph || !cloudId) {
+      ruleResults['no-commits-after-approval'] = {
+        status: COULDNT_CHECK,
+        detail: graphDetail,
+      };
+    } else if (linkedPrs.length === 0) {
+      ruleResults['no-commits-after-approval'] = {
+        status: COULDNT_CHECK,
+        detail:
+          'No linked pull requests came back from Teamwork Graph (either no GitHub/Bitbucket repo is connected or no PR is linked to this ticket).',
+      };
+    } else if (commitGraphStatus !== 'ok' || linkedCommits.length === 0) {
+      ruleResults['no-commits-after-approval'] = {
+        status: COULDNT_CHECK,
+        detail: `Found linked PR(s), but couldn't read PR commits from Teamwork Graph (${commitGraphDetail}).`,
+      };
+    } else if (approvalTime === null) {
+      ruleResults['no-commits-after-approval'] = {
+        status: COULDNT_CHECK,
+        detail: `Found ${linkedCommits.length} linked commit(s), but couldn't determine when this ticket was approved.`,
+      };
+    } else {
+      const mergeCommits = linkedCommits.filter((c) => MERGE_COMMIT_RE.test(c.message ?? ''));
+      const codeCommits = linkedCommits.filter((c) => !MERGE_COMMIT_RE.test(c.message ?? ''));
+      const lateCommits = codeCommits
+        .filter((c) => toTime(c.createdAt) !== null && toTime(c.createdAt) > approvalTime)
+        .sort((a, b) => toTime(a.createdAt) - toTime(b.createdAt));
+      const missingTimestamp = codeCommits.some((c) => toTime(c.createdAt) === null);
+
+      if (lateCommits.length > 0) {
+        const first = lateCommits[0];
+        const gap = formatGap(toTime(first.createdAt) - approvalTime);
+        const extra =
+          lateCommits.length > 1
+            ? ` (+${lateCommits.length - 1} more post-approval commit${lateCommits.length - 1 === 1 ? '' : 's'})`
+            : '';
+        ruleResults['no-commits-after-approval'] = {
+          status: BREACH,
+          detail: `Commit ${first.displayId} ("${first.message}") by ${first.author}${first.prDisplayId ? ` on PR ${first.prDisplayId}` : ''} was created ${gap} after approval (${formatTime(first.createdAt)} vs approved ${formatTime(approvalAt)}).${extra}`,
+        };
+      } else if (missingTimestamp) {
+        ruleResults['no-commits-after-approval'] = {
+          status: COULDNT_CHECK,
+          detail: 'One or more linked commits had no timestamp in Teamwork Graph, so commit order could not be confirmed.',
+        };
+      } else {
+        const mergeNote = mergeCommits.length
+          ? ` (${mergeCommits.length} PR merge commit${mergeCommits.length === 1 ? '' : 's'} excluded.)`
+          : '';
+        ruleResults['no-commits-after-approval'] = {
+          status: CLEAR,
+          detail: `All ${codeCommits.length} linked code commit${codeCommits.length === 1 ? '' : 's'} were created before approval (${formatTime(approvalAt)}).${mergeNote}`,
+        };
+      }
+    }
+  }
+
   const statuses = Object.values(ruleResults).map((r) => r.status);
   const overallStatus = statuses.includes(BREACH)
     ? BREACH
@@ -434,6 +520,7 @@ export async function evaluateTicket(
     identitySource,
     riskReviews,
     linkedPrs,
+    linkedCommits,
     graphStatus,
     graphDetail,
     remediationTask: remediationTasks[0] ?? null,
@@ -509,6 +596,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
             identitySource: ticket.identitySource,
             detail: res.detail,
             linkedPrs: ticket.linkedPrs,
+            linkedCommits: ticket.linkedCommits,
             remediationTask: ticket.remediationTask,
             suggestedOwner: ticket.approvers.find((a) => a !== ticket.requester) ?? ticket.requester,
           });
@@ -539,6 +627,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
   const couldntCheckTickets = evaluated.filter((t) => t.overallStatus === COULDNT_CHECK);
   const sampleRecordTickets = evaluated.filter((t) => t.identitySource === 'sample_change_record').length;
   const totalLinkedPrs = evaluated.reduce((acc, t) => acc + t.linkedPrs.length, 0);
+  const totalLinkedCommits = evaluated.reduce((acc, t) => acc + (t.linkedCommits?.length ?? 0), 0);
 
   return {
     projectKey: cleanKey,
@@ -548,6 +637,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
       connected: graphConn.status === 'ok',
       detail: graphConn.detail,
       linkedPrCount: totalLinkedPrs,
+      linkedCommitCount: totalLinkedCommits,
     },
     counts: {
       totalChanges: evaluated.length,

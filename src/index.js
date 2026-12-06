@@ -100,6 +100,7 @@ export async function checkProjectDriftAction(payload, requestContext) {
         suggestedOwnerToFix: b.suggestedOwner,
         remediationTask: b.remediationTask?.key ?? null,
         linkedPrCount: b.linkedPrs?.length ?? 0,
+        linkedCommitCount: b.linkedCommits?.length ?? 0,
       });
     }
   }
@@ -113,6 +114,7 @@ export async function checkProjectDriftAction(payload, requestContext) {
     counts: audit.counts,
     teamworkGraphConnected: audit.graph.connected,
     teamworkGraphLinkedPrs: audit.graph.linkedPrCount,
+    teamworkGraphLinkedCommits: audit.graph.linkedCommitCount ?? 0,
     breaches,
   };
 }
@@ -149,6 +151,7 @@ export async function checkTicketAction(payload, requestContext) {
       status: ev.graphStatus,
       detail: ev.graphDetail,
       linkedPrs: ev.linkedPrs,
+      linkedCommits: ev.linkedCommits ?? [],
     },
   };
 }

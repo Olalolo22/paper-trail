@@ -1,9 +1,11 @@
 export const mockChangelogs = new Map();
 export const mockGraphResponses = new Map();
+export const mockCustomGraphResponses = new Map();
 
 export function resetMocks() {
   mockChangelogs.clear();
   mockGraphResponses.clear();
+  mockCustomGraphResponses.clear();
 }
 
 export const route = (strings, ...values) =>
@@ -29,6 +31,13 @@ const api = {
     requestTeamworkGraph: async (query, variables) => {
       if (String(query).includes('echo')) {
         return { ok: true, status: 200, json: async () => ({ data: { echo: 'paper trail' } }) };
+      }
+      if (String(query).includes('customQuery')) {
+        const key = variables?.queryParams?.id ?? 'default';
+        const resp = mockCustomGraphResponses.get(key) ?? {
+          data: { customQuery: { edges: [] } },
+        };
+        return { ok: true, status: 200, json: async () => resp };
       }
       const key = variables?.id ?? 'default';
       const resp = mockGraphResponses.get(key) ?? {

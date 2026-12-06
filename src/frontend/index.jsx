@@ -290,7 +290,7 @@ const App = () => {
                 Matched {plural(audit.policy.rules.filter((r) => r.enabled).length, 'rule')} from Confluence · Two-sign-off
                 threshold: {formatMoney(audit.policy.threshold)} · Teamwork Graph:{' '}
                 {audit.graph?.connected
-                  ? `Connected (${plural(audit.graph.linkedPrCount, 'linked PR')} found)`
+                  ? `Connected (${plural(audit.graph.linkedPrCount, 'linked PR')}, ${plural(audit.graph.linkedCommitCount ?? 0, 'commit')} found)`
                   : 'Unavailable'}
               </Text>
             </SectionMessage>
@@ -559,7 +559,13 @@ const App = () => {
                               {singleReport.ticketAudit.linkedPrs?.length
                                 ? `Found ${plural(singleReport.ticketAudit.linkedPrs.length, 'linked PR')}: ${singleReport.ticketAudit.linkedPrs
                                     .map((p) => p.displayId || p.displayName)
-                                    .join(', ')}`
+                                    .join(', ')}${
+                                    singleReport.ticketAudit.linkedCommits?.length
+                                      ? ` · ${plural(singleReport.ticketAudit.linkedCommits.length, 'commit')}: ${singleReport.ticketAudit.linkedCommits
+                                          .map((c) => `${c.displayId} ("${c.message}")`)
+                                          .join(', ')}`
+                                      : ''
+                                  }`
                                 : singleReport.ticketAudit.graphDetail}
                             </Text>
                           </Stack>

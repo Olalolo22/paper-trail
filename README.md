@@ -31,6 +31,7 @@ You can also ask the **Paper Trail agent in Rovo** things like *"Which changes i
 - **No self-approval.** The person who raised a change can't be the one who approved it.
 - **Big changes need two sign-offs.** Changes above the dollar limit in your Confluence policy need two different approvers.
 - **No finishing without risk sign-off.** A change can't be marked Done without a linked Risk Review approved *before* the change was finished.
+- **No code commits after approval (Teamwork Graph).** Once a Jira ticket is approved, no new non-merge code commits may be created on its linked GitHub/Bitbucket pull requests without fresh sign-off. *(Checked via a registered Teamwork Graph Persisted Cypher query traversing `JiraWorkItem → ExternalPullRequest → ExternalCommit`; returns **Couldn't check** on sites without a connected repo.)*
 
 ## Three honest answers
 
@@ -46,25 +47,25 @@ A compliance tool that says "all clear" when it actually saw nothing is worse th
 
 1. Install Paper Trail from the install link above onto your Atlassian test site.
 2. Open Paper Trail, enter any Jira project key (defaults to `PAY`), and click **Seed sample payments team**. This creates a real Confluence policy page, 25 real Jira change tickets, and 17 real linked Risk Review tickets on your site that you can open and inspect. *(Note: because a fresh test site only has one Atlassian user, seeded `paper-trail-sample` tickets store simulated team requester/approver names in a visible `Change Record` block and clearly badge them on screen. Non-sample tickets and multi-user sites always use native Jira reporters and change history.)*
-3. Click **Run drift check** and inspect the drift board, all-tickets view, and single-ticket inspector.
+3. Click **Run drift check** and inspect the drift board, all-tickets view, and single-ticket inspector. *(On sites without GitHub or Bitbucket connected, Rule 4 honestly shows **Couldn't check** rather than faking Clear.)*
 4. Open Rovo, pick the **Paper Trail** agent (or attach Paper Trail's MCP tools to your own custom agent in Rovo Studio), and ask: *"Which changes broke our payments policy, and who should fix them?"*
 
 **Permissions the app asks for** (all declared in [`manifest.yml`](manifest.yml); the app runs on Atlassian and sends no data anywhere else):
 - **Jira:** read tickets and users (`read:jira-work`, `read:jira-user`), and create tickets and links (`write:jira-work`), used by the sample seeder and the "Create Jira fix task" button.
 - **Confluence:** read spaces and pages (`read:space:confluence`, `read:page:confluence`), and create pages (`write:page:confluence`), used only to seed the sample policy page.
-- **Teamwork Graph:** read Jira issues, external pull requests, repositories and Atlassian users (`read:graph:*`), used to follow tickets to their linked pull requests.
+- **Teamwork Graph:** read Jira issues, external pull requests, external commits, repositories, and Atlassian users (`read:graph:issue:jira`, `read:graph:pull-request:external`, `read:graph:commit:external`, `read:graph:repository:external`, `read:graph:user:atlassian`), used to follow Jira tickets to linked pull requests and inspect commit timestamps against Jira approval timestamps.
 
 Paper Trail must be installed in Jira. Installing it in Confluence too is optional but recommended: without Confluence it falls back to the built-in sample rules and says so on screen.
 
 ## How it works, simply
 
-- **The policy** comes live from your Confluence `Payments Change Policy` page (using keyword matching for the three built-in rules and sentence-scoped dollar-threshold extraction).
+- **The policy** comes live from your Confluence `Payments Change Policy` page (using keyword matching for the four built-in rules and sentence-scoped dollar-threshold extraction).
 - **What happened** comes from each Jira ticket's real changelog history — who moved it to `Approved`, when it was marked `Done`, and when linked Risk Reviews were approved.
 - **Ticket-to-risk links** come from Jira issue links (2-hop status + timestamp checks).
-- **Ticket-to-code links** come from **Atlassian's Teamwork Graph** (`jiraWorkItemLinkedExternalPullRequests`), which follows Jira tickets to linked GitHub or Bitbucket pull requests when a repository is connected.
+- **Ticket-to-code-commit verification** comes from **Atlassian's Teamwork Graph**: curated query `jiraWorkItemLinkedExternalPullRequests` finds linked GitHub/Bitbucket PRs, and a registered **Persisted Cypher query** (`86169d2b-e59e-4610-aca6-bb151f40d829`) traverses `JiraWorkItem → ExternalPullRequest → ExternalCommit` to compare actual commit `createdAt` timestamps against Jira's approval timestamp (excluding normal PR merge commits to prevent false alarms).
 - **The explaining & org-wide tools** run through **Rovo**: a dedicated Paper Trail Rovo agent plus **`rovo:mcp`** tool exposure so any custom agent in Rovo Studio can call Paper Trail's deterministic checks.
 
-The core checks only need Jira and Confluence. Linked pull requests are an optional layer when a repository is connected.
+The core Jira/Confluence rules work on every site. When a repository is connected, Rule 4 enforces code-commit integrity across Confluence → Jira → GitHub/Bitbucket via Teamwork Graph.
 
 ## Does it actually work?
 
@@ -92,7 +93,7 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 
 ## Automated tests
 
-Run `npm test` (uses Node's built-in `node:test` runner with zero external test dependencies) to verify Confluence policy parsing, sentence-scoped dollar-threshold extraction, all 3 rule checks (including Risk Review timestamp ordering and `Couldn't check` fallbacks), and single-user sample change-record gating.
+Run `npm test` (uses Node's built-in `node:test` runner with zero external test dependencies) to verify Confluence policy parsing, sentence-scoped dollar-threshold extraction, all 4 rule checks (including Risk Review timestamp ordering, Teamwork Graph post-approval commit detection with merge-commit exclusion, and `Couldn't check` fallbacks), and single-user sample change-record gating.
 
 ## Limitations
 
@@ -101,21 +102,21 @@ Run `npm test` (uses Node's built-in `node:test` runner with zero external test 
 - **Two-sign-off recording format.** Rule 2 counts distinct users who moved a ticket into an `Approved` status in Jira history. Teams that record second approvals in Jira Service Management approvals, an `Approvers` custom field, or comments would need those sources added.
 - **100-ticket cap per audit.** Each run fetches up to 100 Jira issues in the project (which includes change tickets, linked Risk Reviews, and remediation tasks), and checks the whole project without a date-range filter.
 - **It checks when you ask.** Atlassian only lets this kind of app read Teamwork Graph and user-scoped data on behalf of the active user, so Paper Trail checks when someone opens it or asks Rovo. It doesn't scan overnight on its own.
-- **Three built-in rule types.** Policy reading toggles three built-in rules via keyword matching plus a sentence-scoped dollar threshold; rules written in unusual phrasing may not match yet.
-- **Teamwork Graph access is still in Preview.** Parts of it depend on connected repos and identity mappings, so linked code data may be empty on some sites. When that happens, you'll see "Couldn't check", not a false "Clear".
+- **Four built-in rule types.** Policy reading toggles four built-in rules via keyword matching plus a sentence-scoped dollar threshold; rules written in unusual phrasing may not match yet.
+- **Teamwork Graph access is still in Preview.** Rule 4 requires a connected GitHub or Bitbucket repository linked to Jira tickets. On sites without a connected repo, Rule 4 reports "Couldn't check", not a false "Clear".
 
 ## Built for Codegeist 2026
 
 - **Category:** Apps for Specialized Industries (finance)
-- **Built with:** Forge (`Runs on Atlassian` eligible, zero external egress), Jira, Confluence, Rovo Agent + `rovo:mcp` org-wide tools, Teamwork Graph, and GitHub/Bitbucket when connected
+- **Built with:** Forge (`Runs on Atlassian` eligible, zero external egress), Jira, Confluence, Rovo Agent + `rovo:mcp` org-wide tools, Teamwork Graph (Curated Queries + Persisted Cypher), and GitHub/Bitbucket when connected
 
 ## Status
 
 - [x] [Day 1 test](docs/DAY-1.md): can we follow a ticket to its code reviews and reviewers?
 - [x] Sample payments team seeder (chunked, idempotent, chronological Risk Review order)
-- [x] Rule checks (with strict Risk Review timestamp ordering) and drift board
+- [x] 4 deterministic rule checks (including Risk Review timestamp order & Teamwork Graph Persisted Cypher post-approval commit check)
 - [x] Paper Trail agent in Rovo + `rovo:mcp` org-wide reusable tools
-- [x] Automated unit test suite (`npm test`) and pinned Forge dependency versions
+- [x] Automated unit test suite (`npm test`, 9/9 passing) and pinned Forge dependency versions
 - [x] Initial 3-way Rovo test (`PAY`) + live Rule 3 timing verification (`PAY` & `PAY2`)
 - [ ] Full 3-way Rovo benchmark re-run on `PAY2`
 - [x] Fresh install tested on a second site (`one-atlas-hpul.atlassian.net`)

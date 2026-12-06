@@ -43,3 +43,9 @@ We implemented the strict timestamp order check for Rule 3 in `src/rules.js` (de
 Verified live on `one-atlas-hpul.atlassian.net`:
 - **Original `PAY` (seeded before the seeder fix):** `25` changes checked · `20` breach tickets (`22` rule breaches) · `5` clear · `0` couldn't check — Paper Trail now catches all 13 post-hoc sign-off tickets alongside the 7 planted breaches.
 - **Fresh `PAY2` (seeded with the fixed seeder):** `25` changes checked · `7` breach tickets · `18` clear · `0` couldn't check · `17` Risk Reviews linked.
+
+## 6 December 2026: Rule 4 — No code commits after approval via Teamwork Graph Persisted Cypher + org-wide `rovo:mcp` tools
+
+- Added Forge `rovo:mcp` module (`paper-trail-mcp`) exposing `check-project-drift` and `check-ticket` as org-wide reusable tools for custom Rovo Studio agents and MCP clients.
+- Rejected using `ExternalPullRequest.lastUpdatedAt` for post-approval code checks (comments and labels bump `lastUpdatedAt` and would cause false alarms). Instead, registered a 2-hop Persisted Cypher query (`86169d2b-e59e-4610-aca6-bb151f40d829`) owned by Paper Trail traversing `JiraWorkItem → ExternalPullRequest → ExternalCommit` (`read:graph:commit:external`).
+- Verified live in TWG Labs on `paper-trail-dev.atlassian.net` against `PAY-1` + GitHub PR `#1`: Teamwork Graph returned both real commits (`49471ac` created 29 minutes after Jira `Approved`, plus PR merge commit `962266f`). Rule 4 flags non-merge code commits created after approval as `Breach`, excludes normal PR merge commits to prevent false alarms, and returns `Couldn't check` on sites without a connected repo.

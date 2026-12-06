@@ -110,6 +110,117 @@ export async function checkLinkedPullRequests(issue, cloudId) {
   }
 }
 
+// Registered Persisted Cypher query owned by Paper Trail:
+// MATCH (item:JiraWorkItem {ari: $id})
+//   -[:jira_work_item_links_external_pull_request]->(pr:ExternalPullRequest)
+//   -[:external_pull_request_has_external_commit]->(commit:ExternalCommit)
+// RETURN pr, commit
+export const ISSUE_PR_COMMITS_QUERY_KEY = '86169d2b-e59e-4610-aca6-bb151f40d829';
+
+// Follow a Jira ticket -> linked PR -> commits in Teamwork Graph via Persisted Cypher.
+export async function checkLinkedPrCommits(issue, cloudId) {
+  const ari = `ari:cloud:jira:${cloudId}:issue/${issue.id}`;
+  const query = `
+    query papertrail_issuePrCommits($queryKey: String!, $queryParams: CypherRequestParams) {
+      customQuery(queryKey: $queryKey, queryParams: $queryParams, first: 25) {
+        edges {
+          node {
+            columns {
+              key
+              value {
+                __typename
+                ... on CypherQueryResultNode {
+                  id
+                  data {
+                    __typename
+                    ... on ExternalPullRequest {
+                      id
+                      displayId
+                      displayName
+                      url
+                      status
+                    }
+                    ... on ExternalCommit {
+                      id
+                      displayId
+                      hash
+                      message
+                      createdAt
+                      url
+                      author {
+                        __typename
+                        ... on ThirdPartyUser {
+                          name
+                          email
+                          externalId
+                        }
+                        ... on AtlassianUser {
+                          name
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }`;
+  try {
+    const r = await graph(query, {
+      queryKey: ISSUE_PR_COMMITS_QUERY_KEY,
+      queryParams: { id: ari },
+    });
+    if (!r.ok) return result(COULDNT_CHECK, 'Linked PR commits', r.reason, r.json);
+    const edges = r.json.data.customQuery?.edges ?? [];
+    const byKey = new Map();
+    for (const edge of edges) {
+      const cols = edge?.node?.columns ?? [];
+      const pr = cols.find((c) => c.key === 'pr')?.value?.data ?? null;
+      const commit = cols.find((c) => c.key === 'commit')?.value?.data ?? null;
+      if (!commit) continue;
+      const dedupeKey = commit.hash || commit.id || commit.displayId;
+      if (!dedupeKey || byKey.has(dedupeKey)) continue;
+      const authorLabel =
+        commit.author?.name ||
+        (commit.author?.email && commit.author.email !== 'noreply@github.com' ? commit.author.email : null) ||
+        commit.author?.email ||
+        commit.author?.externalId ||
+        'Unknown author';
+      byKey.set(dedupeKey, {
+        id: commit.id ?? null,
+        displayId: commit.displayId ?? (commit.hash ? commit.hash.slice(0, 7) : 'commit'),
+        hash: commit.hash ?? null,
+        message: String(commit.message ?? '').split('\n')[0].trim(),
+        createdAt: commit.createdAt ?? null,
+        url: commit.url ?? null,
+        author: authorLabel,
+        prDisplayId: pr?.displayId ?? null,
+        prDisplayName: pr?.displayName ?? null,
+        prUrl: pr?.url ?? null,
+        prStatus: pr?.status ?? null,
+      });
+    }
+    const commits = [...byKey.values()];
+    if (commits.length === 0) {
+      return result(
+        COULDNT_CHECK,
+        'Linked PR commits',
+        'Teamwork Graph returned 0 commits for linked pull requests.',
+        commits
+      );
+    }
+    return result(OK, 'Linked PR commits', `Found ${commits.length} linked commit(s) across PRs.`, commits);
+  } catch (e) {
+    return result(COULDNT_CHECK, 'Linked PR commits', String(e));
+  }
+}
+
 // Check 5 (Day 1 question): what does the graph know about the approver's code reviews?
 // The docs don't list the role values, so this asks without a role filter and
 // returns the raw shape so we can see what's there.

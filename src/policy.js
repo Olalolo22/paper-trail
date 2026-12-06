@@ -31,7 +31,52 @@ export function stripHtml(html) {
     .trim();
 }
 
-// Parse plain-English rules out of a Confluence policy page.
+const DOLLAR_AMOUNT_RE = /\$\s*([\d,]+(?:\.\d+)?)\s*(k)?\b/i;
+const TWO_SIGNOFFS_RE =
+  /two\s+(different\s+)?(sign[- ]?offs?|approvers?|reviews?)|dual\s+approv|second\s+sign[- ]?off/i;
+const TWO_SIGNOFFS_HEADING_RE =
+  /two\s+(different\s+)?(sign[- ]?offs?|approvers?|reviews?)|dual\s+approv|second\s+sign[- ]?off|big\s+changes/i;
+
+function parseDollarValue(match) {
+  if (!match) return null;
+  const num = Number(match[1].replace(/,/g, ''));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return match[2] ? num * 1000 : num;
+}
+
+// Extract the two-sign-offs dollar threshold from the relevant sentence or section
+// instead of blindly grabbing the first "$" anywhere on the Confluence page.
+export function extractPolicyThreshold(text) {
+  const clean = String(text ?? '').trim();
+  if (!clean) return DEFAULT_THRESHOLD;
+
+  const segments = clean
+    .split(/\n+|(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // 1. Prefer a sentence that explicitly mentions both two sign-offs and a dollar figure.
+  for (const seg of segments) {
+    if (TWO_SIGNOFFS_RE.test(seg)) {
+      const val = parseDollarValue(seg.match(DOLLAR_AMOUNT_RE));
+      if (val !== null) return val;
+    }
+  }
+
+  // 2. Otherwise check the sentence immediately after a two-sign-offs / "big changes" heading.
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (TWO_SIGNOFFS_HEADING_RE.test(segments[i])) {
+      const val = parseDollarValue(segments[i + 1].match(DOLLAR_AMOUNT_RE));
+      if (val !== null) return val;
+    }
+  }
+
+  // 3. Fallback: first dollar amount on the page (or default).
+  const fallback = parseDollarValue(clean.match(DOLLAR_AMOUNT_RE));
+  return fallback ?? DEFAULT_THRESHOLD;
+}
+
+// Parse built-in rules and dollar threshold from a Confluence policy page using keyword matching.
 export function parsePolicyText(text) {
   const clean = String(text ?? '').trim();
   const lower = clean.toLowerCase();
@@ -42,18 +87,8 @@ export function parsePolicyText(text) {
     /self[- ]approv|cannot approve|must not.*approv|different person.*approv|who raises.*approv/.test(lower);
 
   // Rule 2: Two sign-offs above a dollar threshold
-  const twoSignoffsEnabled =
-    !clean ||
-    /two\s+(different\s+)?(sign[- ]?offs?|approvers?|reviews?)|dual\s+approv|second\s+sign[- ]?off/.test(lower);
-
-  let threshold = DEFAULT_THRESHOLD;
-  const amountMatch = clean.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(k)?\b/i);
-  if (amountMatch) {
-    const num = Number(amountMatch[1].replace(/,/g, ''));
-    if (Number.isFinite(num) && num > 0) {
-      threshold = amountMatch[2] ? num * 1000 : num;
-    }
-  }
+  const twoSignoffsEnabled = !clean || TWO_SIGNOFFS_RE.test(lower);
+  const threshold = extractPolicyThreshold(clean);
 
   // Rule 3: No finishing without risk sign-off
   const riskSignoffEnabled =
@@ -82,7 +117,7 @@ export function parsePolicyText(text) {
         id: 'risk-signoff',
         name: 'No finishing without risk sign-off',
         enabled: riskSignoffEnabled,
-        description: 'A change cannot be marked Done without a linked Risk Review that is Approved or Done.',
+        description: 'A change cannot be marked Done without a linked Risk Review approved before it was finished.',
       },
     ],
   };

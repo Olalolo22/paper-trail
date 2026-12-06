@@ -86,7 +86,7 @@ async function mapWithConcurrency(items, limit, fn) {
   return results;
 }
 
-async function getCloudId(contextCloudId) {
+export async function getCloudId(contextCloudId) {
   if (contextCloudId) return contextCloudId;
   const res = await api.asUser().requestJira(route`/_edge/tenant_info`);
   const json = await res.json();
@@ -264,9 +264,13 @@ export async function evaluateTicket(
   // 3. Optional bonus layer: Teamwork Graph linked code changes (PRs).
   let linkedPrs = [];
   let graphStatus = COULDNT_CHECK;
+  let graphDetail = includeGraph
+    ? 'Site cloud ID unavailable; skipped Teamwork Graph lookup.'
+    : 'Teamwork Graph unavailable; skipped linked code check.';
   if (includeGraph && cloudId) {
     const prCheck = await checkLinkedPullRequests(issue, cloudId);
     graphStatus = prCheck.status;
+    graphDetail = prCheck.detail;
     if (Array.isArray(prCheck.raw)) {
       linkedPrs = prCheck.raw.map((pr) => ({
         id: pr.id,
@@ -431,6 +435,7 @@ export async function evaluateTicket(
     riskReviews,
     linkedPrs,
     graphStatus,
+    graphDetail,
     remediationTask: remediationTasks[0] ?? null,
     ruleResults,
     overallStatus,
@@ -501,6 +506,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
             requester: ticket.requester,
             approvers: ticket.approvers,
             approvedAt: ticket.approvedAt,
+            identitySource: ticket.identitySource,
             detail: res.detail,
             linkedPrs: ticket.linkedPrs,
             remediationTask: ticket.remediationTask,
@@ -531,6 +537,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
   const breachTickets = evaluated.filter((t) => t.overallStatus === BREACH);
   const clearTickets = evaluated.filter((t) => t.overallStatus === CLEAR);
   const couldntCheckTickets = evaluated.filter((t) => t.overallStatus === COULDNT_CHECK);
+  const sampleRecordTickets = evaluated.filter((t) => t.identitySource === 'sample_change_record').length;
   const totalLinkedPrs = evaluated.reduce((acc, t) => acc + t.linkedPrs.length, 0);
 
   return {
@@ -549,6 +556,7 @@ export async function runProjectDriftAudit(projectKey = 'PAY', contextCloudId) {
       breachTickets: breachTickets.length,
       clearTickets: clearTickets.length,
       couldntCheckTickets: couldntCheckTickets.length,
+      sampleRecordTickets,
       totalRuleBreaches: ruleBoards.reduce((sum, r) => sum + r.breachCount, 0),
     },
     ruleBoards,

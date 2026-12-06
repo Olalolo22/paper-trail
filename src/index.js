@@ -1,11 +1,54 @@
 import Resolver from '@forge/resolver';
-import { runDayOneChecks } from './checks';
+import { checkGraphConnection } from './checks';
 import { loadPolicy } from './policy';
-import { createRemediationTask, evaluateTicket, runProjectDriftAudit } from './rules';
+import { createRemediationTask, evaluateTicket, getCloudId, runProjectDriftAudit } from './rules';
 import { runSeedStep } from './seeder';
 import api, { route } from '@forge/api';
 
 const resolver = new Resolver();
+
+// Shared helper to inspect one ticket using the exact same policy + rule + graph engine as the Drift Board.
+async function inspectSingleTicket(ticketKey, contextCloudId) {
+  const cleanKey = String(ticketKey ?? '').trim().toUpperCase();
+  if (!cleanKey) return { error: 'Enter a ticket key, for example PAY-1.' };
+
+  const [policy, graphConn, cloudId, issueRes] = await Promise.all([
+    loadPolicy(),
+    checkGraphConnection(),
+    getCloudId(contextCloudId).catch(() => null),
+    api.asUser().requestJira(
+      route`/rest/api/3/issue/${cleanKey}?fields=summary,description,reporter,status,created,labels,issuelinks,issuetype`
+    ),
+  ]);
+
+  if (!issueRes.ok) {
+    return {
+      error: `Couldn't read ticket ${cleanKey} from Jira (HTTP ${issueRes.status}). Check that the key exists.`,
+    };
+  }
+
+  const issue = await issueRes.json();
+  const ticketAudit = await evaluateTicket(issue, policy, {
+    cloudId,
+    includeGraph: graphConn.status === 'ok',
+  });
+
+  return {
+    ticketKey: cleanKey,
+    policy: {
+      source: policy.source,
+      pageTitle: policy.pageTitle,
+      threshold: policy.threshold,
+      warning: policy.warning,
+      rules: policy.rules.map(({ id, name, enabled }) => ({ id, name, enabled })),
+    },
+    graph: {
+      connected: graphConn.status === 'ok',
+      detail: graphConn.detail,
+    },
+    ticketAudit,
+  };
+}
 
 // Full project drift audit (Drift Board main action).
 resolver.define('runDriftCheck', async ({ payload, context }) => {
@@ -25,37 +68,9 @@ resolver.define('createRemediationTask', async ({ payload }) => {
   return createRemediationTask(payload ?? {});
 });
 
-// Single-ticket deep check (Day 1 inspector + full 3-rule policy check).
+// Single-ticket inspector (uses the same 3-rule engine and Teamwork Graph PR check as the Drift Board).
 resolver.define('runChecks', async ({ payload, context }) => {
-  const ticketKey = String(payload?.ticketKey ?? '').trim().toUpperCase();
-  if (!ticketKey) return { error: 'Enter a ticket key, for example PAY-1.' };
-
-  const [dayOne, policy, issueRes] = await Promise.all([
-    runDayOneChecks(ticketKey, context?.cloudId),
-    loadPolicy(),
-    api.asUser().requestJira(
-      route`/rest/api/3/issue/${ticketKey}?fields=summary,description,reporter,status,created,labels,issuelinks,issuetype`
-    ),
-  ]);
-
-  let ticketAudit = null;
-  if (issueRes.ok) {
-    const issue = await issueRes.json();
-    ticketAudit = await evaluateTicket(issue, policy, {
-      cloudId: context?.cloudId,
-      includeGraph: false, // already fetched in dayOne
-    });
-  }
-
-  return {
-    ...dayOne,
-    policy: {
-      source: policy.source,
-      pageTitle: policy.pageTitle,
-      threshold: policy.threshold,
-    },
-    ticketAudit,
-  };
+  return inspectSingleTicket(payload?.ticketKey, context?.cloudId);
 });
 
 export const handler = resolver.getDefinitions();
@@ -81,6 +96,7 @@ export async function checkProjectDriftAction(payload, requestContext) {
         finding: b.detail,
         raisedBy: b.requester,
         approvers: b.approvers,
+        identitySource: b.identitySource,
         suggestedOwnerToFix: b.suggestedOwner,
         remediationTask: b.remediationTask?.key ?? null,
         linkedPrCount: b.linkedPrs?.length ?? 0,
@@ -101,38 +117,38 @@ export async function checkProjectDriftAction(payload, requestContext) {
   };
 }
 
-// Rovo action 2: Single-ticket check.
+// Rovo action 2: Single-ticket check (consistent with Drift Board — no legacy Day 1 contradictions).
 export async function checkTicketAction(payload, requestContext) {
-  const ticketKey = String(payload?.ticketKey ?? '').trim().toUpperCase();
-  if (!ticketKey) return { error: 'No ticket key given.' };
   const cloudId = requestContext?.cloudId ?? payload?.context?.cloudId;
-  const [dayOne, policy, issueRes] = await Promise.all([
-    runDayOneChecks(ticketKey, cloudId),
-    loadPolicy(),
-    api.asUser().requestJira(
-      route`/rest/api/3/issue/${ticketKey}?fields=summary,description,reporter,status,created,labels,issuelinks,issuetype`
-    ),
-  ]);
+  const result = await inspectSingleTicket(payload?.ticketKey, cloudId);
+  if (result.error) return { error: result.error };
 
-  let rules = null;
-  if (issueRes.ok) {
-    const issue = await issueRes.json();
-    const ev = await evaluateTicket(issue, policy, { cloudId, includeGraph: false });
-    rules = {
-      overallStatus: ev.overallStatus,
-      requester: ev.requester,
-      approvers: ev.approvers,
-      amountUsd: ev.amount,
-      riskReviews: ev.riskReviews,
-      ruleResults: ev.ruleResults,
-    };
-  }
+  const { ticketKey, policy, graph, ticketAudit: ev } = result;
+  const ruleNames = Object.fromEntries(policy.rules.map((r) => [r.id, r.name]));
+  const ruleResults = Object.entries(ev.ruleResults).map(([id, r]) => ({
+    rule: ruleNames[id] ?? id,
+    status: r.status,
+    detail: r.detail,
+  }));
 
   return {
     ticketKey,
+    summary: ev.summary,
+    statusName: ev.statusName,
     policyPage: policy.pageTitle,
     policySource: policy.source,
-    rules,
-    checks: dayOne.checks.map(({ status, label, detail }) => ({ status, label, detail })),
+    overallStatus: ev.overallStatus,
+    identitySource: ev.identitySource,
+    requester: ev.requester,
+    approvers: ev.approvers,
+    amountUsd: ev.amount,
+    riskReviews: ev.riskReviews,
+    ruleResults,
+    linkedCodeChanges: {
+      teamworkGraphConnected: graph.connected,
+      status: ev.graphStatus,
+      detail: ev.graphDetail,
+      linkedPrs: ev.linkedPrs,
+    },
   };
 }

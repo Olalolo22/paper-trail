@@ -61,6 +61,11 @@ const StatusPill = ({ status }) => {
   return <Lozenge appearance={look.appearance}>{look.label}</Lozenge>;
 };
 
+const IdentityBadge = ({ source }) =>
+  source === 'sample_change_record' ? (
+    <Lozenge appearance="default">Names from sample change record (1-user demo site)</Lozenge>
+  ) : null;
+
 const App = () => {
   const [projectKey, setProjectKey] = useState('PAY');
   const [loading, setLoading] = useState(false);
@@ -191,6 +196,11 @@ const App = () => {
     return t.overallStatus === ticketFilter;
   });
 
+  const ruleNamesById = Object.fromEntries((audit?.policy?.rules ?? []).map((r) => [r.id, r.name]));
+  const singleRuleNamesById = Object.fromEntries(
+    (singleReport?.policy?.rules ?? []).map((r) => [r.id, r.name])
+  );
+
   return (
     <Stack space="space.250">
       {/* Header */}
@@ -198,7 +208,7 @@ const App = () => {
         <Heading as="h1">Paper Trail</Heading>
         <Text>
           Your policy says one thing. Your tickets show another. Paper Trail compares your written Confluence
-          policy against real Jira change history, linked Risk Reviews, and Teamwork Graph code changes.
+          policy against real Jira change history, linked Risk Reviews, and Teamwork Graph code links.
         </Text>
       </Stack>
 
@@ -208,7 +218,7 @@ const App = () => {
           <Inline space="space.150" alignBlock="center" shouldWrap>
             <Textfield
               name="projectKey"
-              placeholder="PAY"
+              placeholder="Any Jira project key (e.g. PAY)"
               value={projectKey}
               onChange={(e) => setProjectKey(e.target.value)}
             />
@@ -227,6 +237,10 @@ const App = () => {
               {seeding ? 'Seeding…' : 'Seed sample payments team'}
             </Button>
           </Inline>
+          <Text>
+            Works with any Jira project key (defaults to PAY). Audits up to 100 tickets per run, including linked Risk
+            Reviews and fix tasks.
+          </Text>
 
           {seeding && (
             <Stack space="space.050">
@@ -273,7 +287,7 @@ const App = () => {
               title={`Active policy: ${audit.policy.pageTitle} (read live from Confluence)`}
             >
               <Text>
-                Parsed {plural(audit.policy.rules.filter((r) => r.enabled).length, 'rule')} from Confluence · Two-sign-off
+                Matched {plural(audit.policy.rules.filter((r) => r.enabled).length, 'rule')} from Confluence · Two-sign-off
                 threshold: {formatMoney(audit.policy.threshold)} · Teamwork Graph:{' '}
                 {audit.graph?.connected
                   ? `Connected (${plural(audit.graph.linkedPrCount, 'linked PR')} found)`
@@ -283,6 +297,16 @@ const App = () => {
           ) : (
             <SectionMessage appearance="warning" title="Using built-in policy defaults">
               <Text>{audit.policy?.warning}</Text>
+            </SectionMessage>
+          )}
+
+          {audit.counts?.sampleRecordTickets > 0 && (
+            <SectionMessage appearance="information" title="Single-user demo mode active for sample tickets">
+              <Text>
+                {plural(audit.counts.sampleRecordTickets, 'seeded sample ticket')} read requester and approver names
+                from each ticket's Change Record block because this site has only one Atlassian user on these tickets.
+                Non-sample tickets and multi-user sites always use native Jira reporters and change history.
+              </Text>
             </SectionMessage>
           )}
 
@@ -363,6 +387,7 @@ const App = () => {
                                     {typeof b.amount === 'number' && (
                                       <Lozenge appearance="default">{formatMoney(b.amount)}</Lozenge>
                                     )}
+                                    <IdentityBadge source={b.identitySource} />
                                   </Inline>
 
                                   <Text>{b.detail}</Text>
@@ -433,6 +458,7 @@ const App = () => {
                         <Text>{t.summary}</Text>
                         <Lozenge appearance="default">{t.statusName}</Lozenge>
                         <Lozenge appearance="default">{formatMoney(t.amount)}</Lozenge>
+                        <IdentityBadge source={t.identitySource} />
                       </Inline>
                       <Text>
                         Raised by: {t.requester} · Approvers:{' '}
@@ -446,7 +472,7 @@ const App = () => {
                         {Object.entries(t.ruleResults).map(([ruleId, r]) => (
                           <Inline key={ruleId} space="space.050" alignBlock="center">
                             <StatusPill status={r.status} />
-                            <Text>{ruleId}</Text>
+                            <Text>{ruleNamesById[ruleId] ?? ruleId}</Text>
                           </Inline>
                         ))}
                       </Inline>
@@ -456,17 +482,17 @@ const App = () => {
               </Stack>
             </TabPanel>
 
-            {/* Tab 3: Single Ticket Deep Inspector */}
+            {/* Tab 3: Single Ticket Inspector */}
             <TabPanel>
               <Stack space="space.150">
                 <Text>
-                  Deep-inspect one ticket against Confluence policy rules, Jira change history, and Teamwork Graph
-                  code links.
+                  Inspect one ticket against your active Confluence policy, Jira change history, linked Risk Reviews,
+                  and Teamwork Graph pull requests.
                 </Text>
                 <Inline space="space.100" alignBlock="center" shouldWrap>
                   <Textfield
                     name="singleKey"
-                    placeholder="PAY-1"
+                    placeholder={`${projectKey.trim().toUpperCase() || 'PAY'}-1`}
                     value={singleKey}
                     onChange={(e) => setSingleKey(e.target.value)}
                   />
@@ -487,37 +513,61 @@ const App = () => {
 
                 {singleReport?.ticketAudit && (
                   <Box xcss={cardStyle}>
-                    <Stack space="space.100">
-                      <Inline space="space.100" alignBlock="center">
+                    <Stack space="space.150">
+                      <Inline space="space.100" alignBlock="center" shouldWrap>
                         <StatusPill status={singleReport.ticketAudit.overallStatus} />
                         <Heading as="h3">
                           {singleReport.ticketAudit.key}: {singleReport.ticketAudit.summary}
                         </Heading>
+                        <Lozenge appearance="default">{singleReport.ticketAudit.statusName}</Lozenge>
+                        <Lozenge appearance="default">{formatMoney(singleReport.ticketAudit.amount)}</Lozenge>
+                        <IdentityBadge source={singleReport.ticketAudit.identitySource} />
                       </Inline>
-                      {Object.entries(singleReport.ticketAudit.ruleResults).map(([id, r]) => (
-                        <Stack key={id} space="space.050">
-                          <Inline space="space.100" alignBlock="center">
-                            <StatusPill status={r.status} />
-                            <Text>{id}</Text>
-                          </Inline>
-                          <Text>{r.detail}</Text>
-                        </Stack>
-                      ))}
+
+                      <Text>
+                        Raised by: {singleReport.ticketAudit.requester} · Approvers:{' '}
+                        {singleReport.ticketAudit.approvers.length
+                          ? singleReport.ticketAudit.approvers.join(', ')
+                          : 'None'}
+                        {singleReport.ticketAudit.riskReviews.length
+                          ? ` · Risk review: ${singleReport.ticketAudit.riskReviews
+                              .map((r) => `${r.key} (${r.status})`)
+                              .join(', ')}`
+                          : ' · Risk review: None linked'}
+                      </Text>
+
+                      <Stack space="space.100">
+                        {Object.entries(singleReport.ticketAudit.ruleResults).map(([id, r]) => (
+                          <Box key={id} xcss={subCardStyle}>
+                            <Stack space="space.050">
+                              <Inline space="space.100" alignBlock="center" shouldWrap>
+                                <StatusPill status={r.status} />
+                                <Text>{singleRuleNamesById[id] ?? id}</Text>
+                              </Inline>
+                              <Text>{r.detail}</Text>
+                            </Stack>
+                          </Box>
+                        ))}
+
+                        <Box xcss={subCardStyle}>
+                          <Stack space="space.050">
+                            <Inline space="space.100" alignBlock="center" shouldWrap>
+                              <StatusPill status={singleReport.ticketAudit.graphStatus} />
+                              <Text>Linked code changes (Teamwork Graph)</Text>
+                            </Inline>
+                            <Text>
+                              {singleReport.ticketAudit.linkedPrs?.length
+                                ? `Found ${plural(singleReport.ticketAudit.linkedPrs.length, 'linked PR')}: ${singleReport.ticketAudit.linkedPrs
+                                    .map((p) => p.displayId || p.displayName)
+                                    .join(', ')}`
+                                : singleReport.ticketAudit.graphDetail}
+                            </Text>
+                          </Stack>
+                        </Box>
+                      </Stack>
                     </Stack>
                   </Box>
                 )}
-
-                {singleReport?.checks?.map((check, i) => (
-                  <Box key={i} xcss={subCardStyle}>
-                    <Stack space="space.050">
-                      <Inline space="space.100" alignBlock="center">
-                        <StatusPill status={check.status} />
-                        <Text>{check.label}</Text>
-                      </Inline>
-                      <Text>{check.detail}</Text>
-                    </Stack>
-                  </Box>
-                ))}
               </Stack>
             </TabPanel>
           </Tabs>

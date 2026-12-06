@@ -5,13 +5,14 @@
   "description": "Paper Trail checks Jira work against the rules your team wrote in Confluence. Built for Codegeist 2026.",
   "license": "MIT",
   "scripts": {
-    "lint": "forge lint"
+    "lint": "forge lint",
+    "test": "node --import ./test/mock-forge-loader.mjs --test test/*.test.mjs"
   },
   "dependencies": {
-    "@forge/api": "latest",
-    "@forge/bridge": "latest",
-    "@forge/react": "latest",
-    "@forge/resolver": "latest",
-    "react": "^18.2.0"
+    "@forge/api": "8.5.1",
+    "@forge/bridge": "7.4.0",
+    "@forge/react": "12.6.0",
+    "@forge/resolver": "2.0.2",
+    "react": "18.3.1"
   }
 }

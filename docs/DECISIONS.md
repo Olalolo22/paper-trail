@@ -35,3 +35,11 @@ Every change to the plan goes here, with the date and the reason. This is how we
 ## 1 December 2026: the 13 "false alarms" may not be false
 
 An outside review pointed out that on the benchmark site, the seeder marked each clean change `Done` about 2 seconds *before* linking its approved Risk Review. Read strictly, "no finishing without risk sign-off" means the sign-off must exist before Done, so plain Rovo's 13 flags were arguably correct. Paper Trail only checks whether an approved Risk Review is linked at the time of the check, so it would pass a sign-off added after the fact. We've kept the original numbers, labelled them as debatable in the README, and listed the missing order check as a limitation. The seeder fix (Risk Review first, then Done) is already in place for new sites.
+
+## 6 December 2026: closed the risk sign-off order gap and verified live
+
+We implemented the strict timestamp order check for Rule 3 in `src/rules.js` (deployed to `development` v3.4.0 and `production` v2.1.0): Paper Trail now reads Jira changelog history for both the change ticket (latest transition to `Done`) and each linked approved Risk Review (first transition to an approved/done status), flagging sign-offs approved *after* `Done` as breaches and returning `Couldn't check` if history can't confirm the order.
+
+Verified live on `one-atlas-hpul.atlassian.net`:
+- **Original `PAY` (seeded before the seeder fix):** `25` changes checked · `20` breach tickets (`22` rule breaches) · `5` clear · `0` couldn't check — Paper Trail now catches all 13 post-hoc sign-off tickets alongside the 7 planted breaches.
+- **Fresh `PAY2` (seeded with the fixed seeder):** `25` changes checked · `7` breach tickets · `18` clear · `0` couldn't check · `17` Risk Reviews linked.

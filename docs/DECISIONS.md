@@ -54,3 +54,12 @@ Verified live on `one-atlas-hpul.atlassian.net`:
 - Updated `Payments Change Policy` in Confluence to include Rule 4; upgraded installation scopes with `read:graph:commit:external`.
 - Ran Drift Check on `PAY` (26 changes): Policy banner confirmed `Matched 4 rules from Confluence · Teamwork Graph: Connected (1 linked PR, 2 commits found)`.
 - Rule 4 (`No code commits after approval (Teamwork Graph)`) returned **1 breach · 1 clear · 24 couldn't check**, flagging **`PAY-1`** live: `Commit 49471ac ("PAY-1: Test Teamwork Graph PR link") by noreply@github.com on PR #1 was created 29 minutes after approval (2026-11-28 04:44:26 UTC vs approved 2026-11-28 04:15:10 UTC)` while excluding PR merge commit `962266f`.
+
+## 21 December 2026: clean 3-way Rovo benchmark on `PAY2`
+
+Re-ran all three setups on the clean `PAY2` project on `one-atlas-hpul.atlassian.net` (fixed seeder approving and linking Risk Reviews *before* `Done`, 25 payment changes + 17 linked Risk Reviews + live Confluence policy):
+- **Plain Rovo (finds context itself):** `6 / 7` breaches caught, `0 / 18` false alarms (21 steps; excluded `PAY2-4` because it treated `Done` as the only release gate).
+- **Plain Rovo (handed the links — control):** `6 / 7` breaches caught, `0 / 18` false alarms (18 steps; same exclusion of `PAY2-4`).
+- **Paper Trail Agent:** `7 / 7` breaches caught (`PAY2-1`, `PAY2-2`, `PAY2-4`, `PAY2-5`, `PAY2-7`, `PAY2-8`, `PAY2-10`), `0 / 18` false alarms, single deterministic tool call, named suggested fixers, and explicitly noted that sample names came from each ticket's sample change record.
+
+Updated `README.md` to lead with the clean `PAY2` table while keeping the 1 December `PAY` run below as history.

@@ -78,18 +78,29 @@ If you ask plain Rovo, with no Paper Trail, which changes broke the payments pol
 
 **The control test:** we also run plain Rovo a second way, handing it the linked tickets directly instead of making it find them. If it suddenly does much better, the problem was never intelligence. It was finding the right context, which is exactly what Paper Trail's deterministic context assembly fixes. If it doesn't improve, we'll report that too.
 
-**Results — 1 December 2026 run on `PAY` (25 seeded changes + 17 linked Risk Reviews + live Confluence policy):**
+**Results — 21 December 2026 clean 3-way run on `PAY2` (fixed seeder: Risk Reviews approved *before* `Done`; 25 changes + 17 linked Risk Reviews + live Confluence policy):**
 
-| Setup | Breaches caught (of 7) | Clean tickets flagged (of 18) |
-|---|---:|---:|
-| Plain Rovo, finds context itself | **6 / 7** | **13 / 18** *(see 6 Dec update below)* |
-| Plain Rovo, handed the links | **7 / 7** | **0 / 18** |
-| Paper Trail v1 (before 6 Dec timing fix) | **7 / 7** | **0 / 18** |
+| Setup | Breaches caught (of 7) | False alarms (of 18 clean) | Work / notes |
+|---|---:|---:|---|
+| Plain Rovo, finds context itself | **6 / 7** | **0 / 18** | 21 reasoning steps; missed `PAY2-4` (`$42,000`, 1 approver, *Selected for Development*) |
+| Plain Rovo, handed the links (control) | **6 / 7** | **0 / 18** | 18 reasoning steps; also excluded `PAY2-4` by treating `Done` as the only release gate |
+| **Paper Trail (Drift Board + Rovo Agent)** | **7 / 7** | **0 / 18** | Single deterministic tool call; flags `PAY2-4`, names fixers, discloses sample records, one-click Jira fix tasks |
 
-**Honest verdict & 6 December follow-up:**
-- **Our recall claim failed.** Plain Rovo caught **6 of 7** planted breaches on its own (above our pre-registered failure threshold of 4), only missing `PAY-4` (a `$42,000` single-approver change still in *Selected for Development*).
-- **What the 13 flagged tickets exposed:** On `PAY`, our original seeder approved and linked each Risk Review ~2 seconds *after* marking the change `Done`. Calling Plain Rovo's 13 flags "false alarms" was debatable — read strictly, "no finishing without risk sign-off" means sign-off must exist *before* `Done`, so Plain Rovo caught a real timing gap that Paper Trail v1 missed. The control test still jumped to **7/7 caught and 0/18 flagged** once we handed Plain Rovo the exact ticket-to-review map, pointing to deterministic context assembly as the real bottleneck.
-- **6 December fix & live verification:** We updated Rule 3 in [`src/rules.js`](src/rules.js) to compare Jira changelog timestamps and require each linked Risk Review to be approved *before* `Done` (returning `Couldn't check` if history can't confirm the order). Re-running Paper Trail on `PAY` immediately flagged **20 of 25 tickets** (the 7 planted breaches + the exact 13 post-hoc sign-offs, `0 couldn't check`). Seeding a fresh project (`PAY2`) with the fixed seeder (Risk Review approved & linked *before* `Done`) came back **25 checked · 7 breach tickets · 18 clear · 0 couldn't check · 17 Risk Reviews linked**. *(A full 3-way re-run of Plain Rovo + Control + Paper Trail on `PAY2` will be added right above once run so every setup is compared under the identical fixed seeder and strict rule.)* Full timeline in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+**Honest verdict on our pre-registered claim:**
+- **Our original recall claim failed — and we report it openly.** We predicted Plain Rovo would catch fewer than 4 of 7 breaches; on the clean `PAY2` dataset it caught **6 / 7 with 0 / 18 false alarms** on its own.
+- **What the test actually proved instead:** Plain Rovo is capable, but it required **18–21 search/reasoning steps** and made a **subjective judgment call** on `PAY2-4` (excluding a `$42,000` single-approver change because it wasn't `Done` yet). Paper Trail turns the team's Confluence policy into a **repeatable, deterministic audit** in a single call (**7 / 7, 0 false alarms**), adds one-click Jira remediation tasks, exposes both checks to any Rovo Studio agent via `rovo:mcp`, and checks **post-approval GitHub commits via Teamwork Graph Persisted Cypher** (verified live on `paper-trail-dev` `PAY-1`).
+
+<details>
+<summary><strong>Earlier run history (1 December 2026 on <code>PAY</code> — and the Rule 3 timing fix it triggered)</strong></summary>
+
+On our first run (`PAY`, 1 December 2026), the original seeder had approved and linked each Risk Review ~2 seconds *after* marking the change `Done`:
+- **Plain Rovo (finds context itself):** `6 / 7` planted breaches caught, plus flagged **13 of the 18** clean `Done` tickets as timing breaches.
+- **Plain Rovo (handed the links):** `7 / 7` caught, `0 / 18` flagged.
+- **Paper Trail v1 (before 6 Dec fix):** `7 / 7` caught, `0 / 18` flagged — because v1 only checked whether an approved Risk Review was linked *now*, not *before* `Done`.
+
+An outside review pointed out that Plain Rovo's 13 flags were arguably right under a strict reading of Rule 3. On 6 December 2026 we upgraded Rule 3 in [`src/rules.js`](src/rules.js) to compare Jira changelog timestamps (requiring Risk Review approval *before* `Done`, returning `Couldn't check` if history is missing). Re-running Paper Trail on `PAY` immediately flagged **20 of 25 tickets** (the 7 planted + the exact 13 post-hoc sign-offs), and we fixed the seeder before running the clean `PAY2` benchmark above. Full timeline in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+</details>
 
 ## Automated tests
 
@@ -118,7 +129,7 @@ Run `npm test` (uses Node's built-in `node:test` runner with zero external test 
 - [x] Paper Trail agent in Rovo + `rovo:mcp` org-wide reusable tools
 - [x] Automated unit test suite (`npm test`, 9/9 passing) and pinned Forge dependency versions
 - [x] Initial 3-way Rovo test (`PAY`) + live Rule 3 timing verification (`PAY` & `PAY2`)
-- [ ] Full 3-way Rovo benchmark re-run on `PAY2`
+- [x] Full 3-way Rovo benchmark re-run on `PAY2` (21 Dec 2026)
 - [x] Fresh install tested on a second site (`one-atlas-hpul.atlassian.net`)
 - [x] Public install link added above
 - [ ] Demo video
